@@ -32,6 +32,7 @@ class SimklAuthRepositoryTest {
         assertFalse("Authorization" in request.headers)
         assertEquals("POST", request.method)
         assertTrue(request.url.contains("/oauth2/device"))
+        assertTrue(request.body.contains(""""scope":"media:read media:write""""))
     }
 
     @Test
@@ -227,7 +228,8 @@ class SimklAuthRepositoryTest {
         assertEquals("pro", harness.repository.ensurePlanLoaded())
 
         val request = harness.engine.requests.single()
-        assertEquals("POST", request.method)
+        assertEquals("GET", request.method)
+        assertEquals("", request.body)
         assertTrue(request.url.contains("/users/settings"))
         assertEquals("Bearer secret-token", request.headers["Authorization"])
 
@@ -321,6 +323,114 @@ class SimklAuthRepositoryTest {
         assertTrue(harness.engine.requests.isEmpty())
     }
 
+    @Test
+    fun `a sign-in keeps what renews it and may write`() = runTest {
+        val harness = Harness(
+            response(200, grantBody("first", scope = "media:read media:write")),
+            response(200, """{"user":{"name":"viewer"}}""")
+        )
+        harness.storage.savePinSession(session())
+
+        harness.repository.pollPin()
+
+        val saved = requireNotNull(harness.storage.authorization())
+        assertEquals("refresh", saved.refreshToken)
+        assertEquals(WEEK_MS, saved.expiresAtEpochMs)
+        assertFalse(harness.storage.state.value.needsReconnect)
+    }
+
+    @Test
+    fun `a token in its last day is renewed before the request`() = runTest {
+        val harness = Harness(
+            response(200, grantBody("second")),
+            response(200, """{"user":{"name":"viewer"}}""")
+        )
+        harness.signIn(expiresAt = 1_000L)
+
+        assertEquals("viewer", harness.repository.refreshUserSettings())
+
+        val (renewal, settings) = harness.engine.requests
+        assertTrue(renewal.url.contains("/oauth2/token"))
+        assertTrue(renewal.body.contains(""""grant_type":"refresh_token""""))
+        assertTrue(renewal.body.contains(""""refresh_token":"refresh""""))
+        assertFalse("Authorization" in renewal.headers)
+        assertEquals("Bearer second", settings.headers["Authorization"])
+        assertEquals("second", harness.storage.accessToken())
+    }
+
+    @Test
+    fun `a token with days left is not renewed`() = runTest {
+        val harness = Harness(response(200, """{"user":{"name":"viewer"}}"""))
+        harness.signIn(expiresAt = WEEK_MS)
+
+        harness.repository.refreshUserSettings()
+
+        assertEquals(1, harness.engine.requests.size)
+    }
+
+    @Test
+    fun `a refused token is renewed and the request sent again`() = runTest {
+        val harness = Harness(
+            response(401),
+            response(200, grantBody("second")),
+            response(200, """{"user":{"name":"viewer"}}""")
+        )
+        harness.signIn(expiresAt = WEEK_MS)
+
+        assertEquals("viewer", harness.repository.refreshUserSettings())
+        assertEquals("Bearer second", harness.engine.requests.last().headers["Authorization"])
+        assertTrue(harness.storage.state.value.isAuthenticated)
+    }
+
+    @Test
+    fun `an account is signed out only when the renewal is refused too`() = runTest {
+        val refused = Harness(response(401), response(400, """{"error":"invalid_grant"}"""))
+        refused.signIn(expiresAt = WEEK_MS)
+        runCatching { refused.repository.refreshUserSettings() }
+        assertFalse(refused.storage.state.value.isAuthenticated)
+        assertEquals(SimklAuthError.AUTHORIZATION_REVOKED, refused.storage.state.value.error)
+
+        val offline = Harness(response(401), response(503))
+        offline.signIn(expiresAt = WEEK_MS)
+        runCatching { offline.repository.refreshUserSettings() }
+        assertTrue(offline.storage.state.value.isAuthenticated)
+    }
+
+    @Test
+    fun `a write refused for its scope asks for a new sign-in`() = runTest {
+        val harness = Harness(response(403, """{"error":"insufficient_scope","code":403}"""))
+        harness.signIn(expiresAt = WEEK_MS)
+
+        runCatching { harness.client.execute(SimklApiRequest(SimklHttpMethod.POST, "/sync/history")) }
+
+        assertTrue(harness.storage.state.value.needsReconnect)
+        assertTrue(harness.storage.state.value.isAuthenticated)
+    }
+
+    @Test
+    fun `read-only sign-ins are told apart`() {
+        assertTrue(isSimklGrantReadOnly("simkl_at_x", null))
+        assertTrue(isSimklGrantReadOnly("simkl_at_x", "media:read"))
+        assertFalse(isSimklGrantReadOnly("simkl_at_x", "media:read media:write"))
+        assertFalse(isSimklGrantReadOnly("token of the old flow", null))
+        assertFalse(isSimklGrantReadOnly(null, null))
+    }
+
+    private fun Harness.signIn(expiresAt: Long) {
+        storage.saveGrant(
+            SimklTokenGrant("first", "refresh", expiresAt, "media:read media:write"),
+            storage.currentScope()
+        )
+    }
+
+    private fun grantBody(token: String, scope: String? = null): String =
+        """{"access_token":"$token","token_type":"Bearer","expires_in":604800,"refresh_token":"refresh"""" +
+            (scope?.let { ""","scope":"$it"""" } ?: "") + "}"
+
+    private companion object {
+        const val WEEK_MS = 604_800_000L
+    }
+
     private class Harness(
         vararg responses: SimklRawHttpResponse,
         configuration: SimklApiConfiguration = SimklApiConfiguration("client-id", "nuvio", "1.0")
@@ -341,7 +451,9 @@ class SimklAuthRepositoryTest {
             },
             nowEpochMs = { now },
             sleep = { now += it },
-            retryJitterMs = { 0L }
+            retryJitterMs = { 0L },
+            onRefreshed = storage::replaceGrant,
+            onReadOnly = { storage.markReadOnly(it) }
         )
         val repository = SimklAuthRepository(client, configuration, storage) { now }
     }
@@ -358,8 +470,25 @@ class SimklAuthRepositoryTest {
         override fun isCurrent(scope: SimklAuthScope): Boolean = scope == currentScope()
 
         override fun authorization(): SimklAuthorization? {
-            val token = currentProfile().token ?: return null
-            return SimklAuthorization(currentScope(), token)
+            val profile = currentProfile()
+            val token = profile.token ?: return null
+            return SimklAuthorization(currentScope(), token, profile.refreshToken, profile.expiresAt)
+        }
+
+        override fun saveGrant(grant: SimklTokenGrant, scope: SimklAuthScope): Boolean =
+            completePinAuthorization(grant.accessToken, scope) && mutate(scope) { it.take(grant) }
+
+        override fun replaceGrant(previous: SimklAuthorization, grant: SimklTokenGrant): Boolean =
+            currentProfile().token == previous.accessToken && mutate(previous.scope) { it.take(grant) }
+
+        override fun markReadOnly(authorization: SimklAuthorization): Boolean = mutate(authorization.scope) {
+            it.state = it.state.copy(needsReconnect = true)
+        }
+
+        private fun StoredProfile.take(grant: SimklTokenGrant) {
+            token = grant.accessToken
+            refreshToken = grant.refreshToken ?: refreshToken
+            expiresAt = grant.expiresAtEpochMs
         }
 
         override fun savePinSession(session: SimklPinSession, scope: SimklAuthScope): Boolean =
@@ -461,6 +590,8 @@ class SimklAuthRepositoryTest {
 
         private data class StoredProfile(
             var token: String? = null,
+            var refreshToken: String? = null,
+            var expiresAt: Long? = null,
             var state: SimklAuthState = SimklAuthState()
         )
     }

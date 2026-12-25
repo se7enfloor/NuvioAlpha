@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The quick test build: Alpha's look, told apart on the home screen by its name, icon and banner. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application
+        android:banner="@mipmap/banner_test"
+        android:icon="@mipmap/ic_launcher_test"
+        android:label="Nuvio Alpha Test"
+        tools:replace="android:banner,android:icon,android:label">
+
+        <activity
+            android:name=".launcher.AppIconDefault"
+            android:banner="@mipmap/banner_test"
+            android:icon="@mipmap/ic_launcher_test"
+            android:label="Nuvio Alpha Test"
+            tools:replace="android:banner,android:icon,android:label" />
+
+        <activity
+            android:name=".launcher.AppIconArcticBlue"
+            android:label="Nuvio Alpha Test"
+            tools:replace="android:label" />
+
+        <activity
+            android:name=".launcher.AppIconEmerald"
+            android:label="Nuvio Alpha Test"
+            tools:replace="android:label" />
+
+        <activity
+            android:name=".launcher.AppIconRoseGold"
+            android:label="Nuvio Alpha Test"
+            tools:replace="android:label" />
+
+        <activity
+            android:name=".launcher.AppIconCopper"
+            android:label="Nuvio Alpha Test"
+            tools:replace="android:label" />
+
+        <activity
+            android:name=".launcher.AppIconGraphite"
+            android:label="Nuvio Alpha Test"
+            tools:replace="android:label" />
+    </application>
+</manifest>

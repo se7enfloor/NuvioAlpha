@@ -3266,6 +3266,8 @@
     <string name="simkl_library_source_selected">Simkl selected for Library</string>
     <string name="simkl_error_code_expired">Simkl code expired. Start again.</string>
     <string name="simkl_error_authorization_revoked">Simkl authorization was revoked. Connect again.</string>
+    <string name="simkl_reconnect_needed">Watched marks, ratings and lists are not reaching Simkl. Disconnect and connect again.</string>
+    <string name="simkl_reconnect_status">Reconnect</string>
     <string name="simkl_error_network">Unable to reach Simkl. Try again.</string>
     <string name="tracking_removal_title">Remove from %1$s?</string>
     <string name="tracking_removal_message">Removing “%1$s” from %2$s will also clear its %3$s there. This can’t be undone.</string>
@@ -3711,6 +3713,15 @@
     <string name="home_row_style_titled_strip">Titled strip</string>
     <string name="home_row_style_expanding_poster">Expanding poster</string>
     <string name="home_row_style_spotlight_poster">Spotlight poster</string>
+    <string name="home_row_style_poster">Poster</string>
+    <string name="home_row_style_ranking">Ranking</string>
+    <string name="home_row_style_timeline_name">Timeline</string>
+    <string name="row_orientation_title">Orientation</string>
+    <string name="row_style_size">Size</string>
+    <string name="row_selector_title">Selector</string>
+    <string name="row_style_keys_hint">OK: Save · Back: Cancel</string>
+    <string name="row_selector_moving">Moving</string>
+    <string name="row_selector_pinned">Fixed</string>
     <string name="seekr_title">Seek previews (Seekr)</string>
     <string name="seekr_subtitle">Shows a scene thumbnail while you fast-forward or rewind. Needs your free Seekr key from seekr.tv.</string>
     <string name="seekr_on">On</string>
@@ -3754,6 +3765,10 @@
     <string name="collection_watched">Watched</string>
     <string name="layout_light_mode">Light mode</string>
     <string name="layout_light_mode_sub">Turns off ambient light, poster glow and grow, panel and loading animations, and picture fades. Smoother on slower TV boxes.</string>
+    <string name="layout_wide_hero">Wide hero</string>
+    <string name="layout_wide_hero_sub">A larger hero picture on Home with a softer shade. Turn off for the smaller hero.</string>
+    <string name="layout_quick_rows">Quick rows</string>
+    <string name="layout_quick_rows_sub">Rows on Home move faster. Turn off for the usual speed.</string>
     <string name="layout_page_transitions">Page transition animation</string>
     <string name="layout_page_transitions_sub">Fades and zooms gently from a poster into its details page.</string>
     <string name="layout_show_clock">Show clock</string>

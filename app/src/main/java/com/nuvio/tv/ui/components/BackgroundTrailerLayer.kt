@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.util.lerp
 import com.nuvio.tv.core.player.BackgroundTrailerController
 import com.nuvio.tv.core.player.BackgroundTrailerRequest
+import com.nuvio.tv.core.player.HERO_LETTERBOX_MAX_ZOOM
 import com.nuvio.tv.core.player.MAX_BACKGROUND_TRAILER_ZOOM
 import kotlin.math.max
 
@@ -138,6 +139,8 @@ fun BackgroundTrailerLayer(
                     cropToFill = request.cropToFill,
                     autoCropLetterbox = request.autoCropLetterbox,
                     detectLetterbox = true,
+                    liftMaxZoom = if (request.liftLetterbox) HERO_LETTERBOX_MAX_ZOOM else null,
+                    outerZoom = request.overscanZoom,
                     maxFillZoom = if (request.autoCropLetterbox) MAX_BACKGROUND_TRAILER_ZOOM else Float.POSITIVE_INFINITY,
                     modifier = Modifier
                         .fillMaxSize()

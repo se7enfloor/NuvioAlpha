@@ -349,6 +349,22 @@ fun ThemeSettingsContent(
                         viewModel.onEvent(ThemeSettingsEvent.SetPageTransitionsEnabled(!uiState.pageTransitionsEnabled))
                     }
                 )
+                SettingsToggleRow(
+                    title = stringResource(R.string.layout_wide_hero),
+                    subtitle = stringResource(R.string.layout_wide_hero_sub),
+                    checked = uiState.wideHeroEnabled,
+                    onToggle = {
+                        viewModel.onEvent(ThemeSettingsEvent.SetWideHeroEnabled(!uiState.wideHeroEnabled))
+                    }
+                )
+                SettingsToggleRow(
+                    title = stringResource(R.string.layout_quick_rows),
+                    subtitle = stringResource(R.string.layout_quick_rows_sub),
+                    checked = uiState.quickRowsEnabled,
+                    onToggle = {
+                        viewModel.onEvent(ThemeSettingsEvent.SetQuickRowsEnabled(!uiState.quickRowsEnabled))
+                    }
+                )
             }
 
             SettingsGroupCard(

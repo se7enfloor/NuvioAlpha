@@ -29,6 +29,8 @@ import com.nuvio.tv.ui.util.asStable
 internal val YEAR_REGEX = Regex("""\b(19|20)\d{2}\b""")
 internal const val MODERN_HERO_TEXT_WIDTH_FRACTION = 0.42f
 internal const val MODERN_HERO_MEDIA_WIDTH_FRACTION = 0.72f
+/** The wide hero, Prime Video's size: 1350x760 of 1920x1080, in the top end corner. */
+internal const val WIDE_HERO_MEDIA_WIDTH_FRACTION = 1350f / 1920f
 internal const val MODERN_TRAILER_OVERSCAN_ZOOM = 1.05f
 internal const val MODERN_HERO_FOCUS_DEBOUNCE_MS = 450L
 /** Collection cards of a row next to the focused one whose hero art is warmed (disk only). */
@@ -140,6 +142,11 @@ data class HeroCarouselRow(
     val decoration: com.nuvio.tv.domain.model.HomeRowDecoration = com.nuvio.tv.domain.model.HomeRowDecoration.NONE,
     /** How a ranking row draws its numbers. */
     val rankFormat: com.nuvio.tv.domain.model.RankFormat = com.nuvio.tv.domain.model.RankFormat.CLASSIC,
+    /** A style was picked for this row; without one it follows the general settings. */
+    val styled: Boolean = false,
+    /** The size and selector the row style menu is trying on this row, instead of the saved ones. */
+    val previewSize: com.nuvio.tv.core.layout.RowSize? = null,
+    val previewSelector: com.nuvio.tv.core.layout.RowSelector? = null,
     /** The row is cut at [MODERN_ROW_ITEM_LIMIT] and ends with a "Show all" card that opens the catalog in full. */
     val showAllCard: Boolean = false
 )

@@ -13,7 +13,6 @@ import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -146,7 +146,7 @@ fun ModernHomeContent(
     onNavigateToFolderDetail: (String, String) -> Unit = { _, _ -> },
     onItemFocus: (MetaPreview) -> Unit = {},
     onPreloadAdjacentItem: (MetaPreview) -> Unit = {},
-    onSaveFocusState: (Int, Int, String?, Map<String, String>, Map<String, Int>, Map<String, String>, Int, Int) -> Unit,
+    onSaveFocusState: (Int, Int, String?, Map<String, String>, Map<String, Int>, Map<String, RowScrollAnchor>, Int, Int) -> Unit,
     onFocusedRowKeyChanged: (String?) -> Unit = {},
     scrollToTopTrigger: Int = 0,
     onRequestLazyCatalogLoad: (String) -> Unit = {},
@@ -241,7 +241,11 @@ fun ModernHomeContent(
     val activeRowKeys = carouselLookups.activeRowKeys
     val activeCatalogItemIds = carouselLookups.activeCatalogItemIds
 
+    // The row above and the row below what is on screen are kept ready: building one took place in
+    // the first frame of the scroll that brought it in, and that frame was the slowest of all.
+    val rowCacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = 0.25f, behindFraction = 0.25f) }
     val verticalRowListState = rememberLazyListState(
+        cacheWindow = rowCacheWindow,
         initialFirstVisibleItemIndex = focusState.verticalScrollIndex,
         initialFirstVisibleItemScrollOffset = focusState.verticalScrollOffset
     )
@@ -312,21 +316,8 @@ fun ModernHomeContent(
     val rowSizeKeyPrefix = LocalRowSizeKeyPrefix.current
     val liftedRowKeys = remember(carouselRows, rowSizes, rowSizeKeyPrefix, useLandscapePosters) {
         carouselRows.list
-            .filter { it.isLargePortraitTimeline(rowSizes[rowSizeKeyPrefix + it.key], useLandscapePosters) }
+            .filter { it.isLargePortraitTimeline(it.previewSize ?: rowSizes[rowSizeKeyPrefix + it.key], useLandscapePosters) }
             .mapTo(HashSet()) { it.key }
-    }
-    // A size picked while the row has focus moves no focus, so nothing else would scroll the row
-    // to its new place.
-    val rowLiftPxNow = with(LocalDensity.current) { LARGE_TIMELINE_ROW_LIFT.toPx() }
-    val previousLiftedRowKeys = remember { arrayOf<Set<String>>(liftedRowKeys) }
-    LaunchedEffect(liftedRowKeys) {
-        val before = previousLiftedRowKeys[0]
-        previousLiftedRowKeys[0] = liftedRowKeys
-        val key = activeRowKey.value ?: return@LaunchedEffect
-        val lifted = key in liftedRowKeys
-        if (lifted != (key in before)) {
-            verticalRowListState.animateScrollBy(if (lifted) rowLiftPxNow else -rowLiftPxNow, LEGACY_ROW_SCROLL_SPRING)
-        }
     }
     val rowLiftedState = remember(liftedRowKeys) { derivedStateOf { (activeRowKey.value ?: returningRowKey) in liftedRowKeys } }
     val expandModeState = remember(heroHiddenTopState) { derivedStateOf { heroHiddenTopState.value != null } }
@@ -840,7 +831,7 @@ fun ModernHomeContent(
                         ?.takeIf { key -> rowState.items.list.any { it.key == key } }
                         ?: rowState.items.list.getOrNull(state.firstVisibleItemIndex)?.key
                         ?: return@mapNotNull null
-                    rowState.key to anchorKey
+                    rowState.key to RowScrollAnchor(anchorKey, state.firstVisibleItemScrollOffset)
                 }
                 .toMap()
 
@@ -1159,11 +1150,20 @@ fun ModernHomeContent(
                         .getOrDefault(NuvioTheme.spacing.xl)
                 }
             }
-            val heroBackdropHeight = remember(screenHeight, rowsViewportHeight, rowTitleHeight) { (screenHeight - rowsViewportHeight + rowTitleHeight + 14.dp).coerceAtMost(screenHeight) }
+            val wideHero by com.nuvio.tv.ui.theme.UiEffects.wideHero.collectAsState()
+            val heroMediaWidthFraction = if (wideHero) WIDE_HERO_MEDIA_WIDTH_FRACTION else MODERN_HERO_MEDIA_WIDTH_FRACTION
+            val heroBackdropHeight = remember(screenWidth, screenHeight, rowsViewportHeight, rowTitleHeight, wideHero) {
+                // The wide hero shows the whole 16:9 picture; its lower part fades out behind the rows.
+                if (wideHero) (screenWidth * WIDE_HERO_MEDIA_WIDTH_FRACTION * 9f / 16f).coerceAtMost(screenHeight)
+                else (screenHeight - rowsViewportHeight + rowTitleHeight + 14.dp).coerceAtMost(screenHeight)
+            }
             // The rows list always covers the whole screen; its top band (the hero's) is content
             // padding. Only the scroll moves the rows, never a resize.
             val heroBandHeight = remember(screenHeight, rowsViewportHeight) { screenHeight - rowsViewportHeight }
-            val verticalRowBringIntoViewSpec = remember(localDensity, defaultBringIntoViewSpec, heroHiddenTopState, rowLiftedState, screenHeight, heroBandHeight) {
+            val rowScrollContext = LocalContext.current
+            val quickRows by com.nuvio.tv.ui.theme.UiEffects.quickRows.collectAsState()
+            val steadyRowSpring = remember(rowScrollContext, quickRows) { steadyRowScrollSpring(rowScrollContext, quickRows) }
+            val verticalRowBringIntoViewSpec = remember(steadyRowSpring, localDensity, defaultBringIntoViewSpec, heroHiddenTopState, rowLiftedState, screenHeight, heroBandHeight) {
                 val normalTopInsetPx = with(localDensity) { (heroBandHeight + MODERN_ROW_HEADER_FOCUS_INSET).toPx() }
                 val screenHeightPx = with(localDensity) { screenHeight.toPx() }
                 val rowLiftPx = with(localDensity) { LARGE_TIMELINE_ROW_LIFT.toPx() }
@@ -1172,7 +1172,7 @@ fun ModernHomeContent(
                     // The same spring as the rows (Legacy NV_MOLA2_SCROLL drives both axes): it
                     // chases a new target without restarting, so holding Down glides instead
                     // of stuttering from row to row.
-                    override val scrollAnimationSpec: AnimationSpec<Float> = LEGACY_ROW_SCROLL_SPRING
+                    override val scrollAnimationSpec: AnimationSpec<Float> = steadyRowSpring
                     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
                         val topInsetPx = heroHiddenTopState.value?.let { screenHeightPx * it }
                             ?: if (rowLiftedState.value) normalTopInsetPx - rowLiftPx else normalTopInsetPx
@@ -1185,10 +1185,10 @@ fun ModernHomeContent(
                 }
             }
             val contentFocusRequester = LocalContentFocusRequester.current
-            val heroMediaWidthPx = remember(screenWidth, localDensity, fullScreenBackdrop) {
+            val heroMediaWidthPx = remember(screenWidth, localDensity, fullScreenBackdrop, heroMediaWidthFraction) {
                 with(localDensity) {
                     if (fullScreenBackdrop) screenWidth.roundToPx()
-                    else (screenWidth * MODERN_HERO_MEDIA_WIDTH_FRACTION).roundToPx()
+                    else (screenWidth * heroMediaWidthFraction).roundToPx()
                 }.coerceAtLeast(1)
             }
             val heroMediaHeightPx = remember(heroBackdropHeight, screenHeight, localDensity, fullScreenBackdrop) {
@@ -1255,11 +1255,13 @@ fun ModernHomeContent(
                 }
             }
 
-            val heroMediaModifier = remember(heroBackdropHeight, screenHeight, fullScreenBackdrop) {
+            val heroMediaModifier = remember(heroBackdropHeight, screenHeight, fullScreenBackdrop, wideHero) {
                 if (fullScreenBackdrop) {
                     Modifier.align(Alignment.TopStart).fillMaxWidth().height(screenHeight)
                 } else {
-                    Modifier.align(Alignment.TopEnd).offset(x = NuvioTheme.spacing.huge).fillMaxWidth(MODERN_HERO_MEDIA_WIDTH_FRACTION).height(heroBackdropHeight)
+                    Modifier.align(Alignment.TopEnd)
+                        .offset(x = if (wideHero) NuvioTheme.spacing.none else NuvioTheme.spacing.huge)
+                        .fillMaxWidth(heroMediaWidthFraction).height(heroBackdropHeight)
                 }
             }
 
@@ -1299,7 +1301,7 @@ fun ModernHomeContent(
             // it from one clock), so hero, cut and rows move together instead of on two curves.
             val expandProgressState = androidx.compose.animation.core.animateFloatAsState(
                 targetValue = if (expandModeState.value) 1f else 0f,
-                animationSpec = LEGACY_ROW_SCROLL_SPRING,
+                animationSpec = rowScrollSpring(quickRows),
                 label = "expandModeProgress"
             )
             val heroAlphaState = remember(expandProgressState) {
@@ -1313,7 +1315,8 @@ fun ModernHomeContent(
                 heroMediaHeightPx = heroMediaHeightPx,
                 modifier = heroMediaModifier.graphicsLayer { alpha = heroAlphaState.value },
                 onTrailerEnded = onTrailerEndedLambda,
-                onFirstFrameRendered = onFirstFrameRenderedLambda
+                onFirstFrameRendered = onFirstFrameRenderedLambda,
+                heroAlpha = { heroAlphaState.value }
             )
 
             // Stays on when an expanding / spotlight row hides the hero, so those rows are lit by
@@ -1568,7 +1571,8 @@ private fun ModernHeroSection(
     heroMediaHeightPx: Int,
     modifier: Modifier,
     onTrailerEnded: () -> Unit,
-    onFirstFrameRendered: () -> Unit
+    onFirstFrameRendered: () -> Unit,
+    heroAlpha: () -> Float
 ) {
     val highlighterEnabled = LocalRecompositionHighlighterEnabled.current
     val bgColor = NuvioTheme.colors.Background
@@ -1581,6 +1585,7 @@ private fun ModernHeroSection(
         requestHeightPx = heroMediaHeightPx,
         onTrailerEnded = onTrailerEnded,
         onFirstFrameRendered = onFirstFrameRendered,
+        heroAlpha = heroAlpha,
     )
 }
 

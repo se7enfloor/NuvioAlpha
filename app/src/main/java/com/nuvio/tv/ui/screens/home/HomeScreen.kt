@@ -56,6 +56,7 @@ import com.nuvio.tv.ui.components.PosterCardDefaults
 import com.nuvio.tv.ui.components.PosterCardStyle
 import androidx.compose.ui.res.stringResource
 import com.nuvio.tv.R
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import com.nuvio.tv.ui.components.posteroptions.PosterListPickerDialog
 import com.nuvio.tv.ui.components.posteroptions.PosterOptionsDialog
@@ -540,19 +541,16 @@ fun HomeScreen(
         RowStylePicker(
             current = uiState.modernRowStyles[styleRowKey],
             sizeKey = styleRowKey,
-            onSelect = { style, size ->
+            onSelect = { draft ->
                 val oldStyle = uiState.modernRowStyles[styleRowKey]
-                viewModel.setRowPosterStyle(styleRowKey, style)
                 rowSizeScope.launch {
-                    val rowSizes = com.nuvio.tv.core.layout.RowSizes
-                    // The style being left keeps its size for the next time it is picked.
-                    if (oldStyle != null && oldStyle.listed != style?.listed) {
-                        rowSizes.saveForStyle(styleRowKey, oldStyle.listed.name, rowSizes.of(styleRowKey))
-                    }
-                    if (size != null) {
-                        rowSizes.save(styleRowKey, size)
-                        if (style != null) rowSizes.saveForStyle(styleRowKey, style.listed.name, size)
-                    }
+                    saveRowStyle(
+                        rowKey = styleRowKey,
+                        old = oldStyle,
+                        draft = draft,
+                        savedStyle = viewModel.uiState.map { it.modernRowStyles[styleRowKey] },
+                        saveStyle = { viewModel.setRowPosterStyle(styleRowKey, it) }
+                    )
                 }
                 rowStyleDialogKey = null
             },
@@ -747,7 +745,7 @@ private fun ModernHomeRoute(
         }
     }
     val saveModernFocusState = remember(viewModel) {
-        { vi: Int, vo: Int, rk: String?, ikm: Map<String, String>, m: Map<String, Int>, ma: Map<String, String>, ri: Int, ii: Int ->
+        { vi: Int, vo: Int, rk: String?, ikm: Map<String, String>, m: Map<String, Int>, ma: Map<String, RowScrollAnchor>, ri: Int, ii: Int ->
             viewModel.saveFocusState(vi, vo, rk, ikm, m, ma, ri, ii)
             // Authoritative: this is the row that actually held focus when Home went away.
             viewModel.setLiveFocusedRowKey(rk)

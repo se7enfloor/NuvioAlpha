@@ -9,6 +9,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.math.max
 import kotlin.random.Random
 
@@ -70,12 +72,16 @@ class SimklApiClient(
     private val onUnauthorized: (SimklAuthorization) -> Unit,
     private val nowEpochMs: () -> Long = System::currentTimeMillis,
     private val sleep: suspend (Long) -> Unit = { delay(it) },
-    private val retryJitterMs: () -> Long = { Random.nextLong(RETRY_JITTER_BOUND_MS + 1L) }
+    private val retryJitterMs: () -> Long = { Random.nextLong(RETRY_JITTER_BOUND_MS + 1L) },
+    /** Stores renewed tokens; false when the account changed meanwhile. */
+    private val onRefreshed: (SimklAuthorization, SimklTokenGrant) -> Boolean = { _, _ -> false },
+    private val onReadOnly: (SimklAuthorization) -> Unit = {}
 ) {
     private val requestMutex = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
     private var nextGetAtEpochMs = 0L
     private var nextPostAtEpochMs = 0L
+    private var nextEarlyRefreshAtEpochMs = 0L
 
     suspend fun execute(
         request: SimklApiRequest,
@@ -96,7 +102,7 @@ class SimklApiClient(
                         (nowEpochMs() - queuedAtEpochMs).coerceAtLeast(0L)
                 )
             }
-            val requestAuthorization = if (request.requiresAuthentication) {
+            var requestAuthorization = if (request.requiresAuthentication) {
                 authorization()?.takeIf { it.accessToken.isNotBlank() }
                     ?.also { current ->
                         if (expectedAuthScope != null && current.scope != expectedAuthScope) {
@@ -111,78 +117,156 @@ class SimklApiClient(
             } else {
                 null
             }
-            val token = requestAuthorization?.accessToken
-            val maxAttempts = if (request.retryPolicy == SimklRetryPolicy.NEVER) 1 else MAX_ATTEMPTS
-            var syncWriteLockRetried = false
-            repeat(maxAttempts) { attempt ->
-                val response = try {
-                    executeRateLimited(request.method) {
-                        engine.execute(
-                            method = request.method.name,
-                            url = buildSimklApiUrl(configuration, request.path, request.query),
-                            headers = simklRequestHeaders(
-                                configuration = configuration,
-                                accessToken = token,
-                                contentTypeJson = request.method != SimklHttpMethod.GET
-                            ),
-                            body = request.body
-                        )
+            requestAuthorization = requestAuthorization?.let { refreshBeforeExpiry(it) }
+            try {
+                send(request, requestAuthorization?.accessToken)
+            } catch (error: SimklApiException) {
+                val used = requestAuthorization ?: throw error
+                if (error.status == 403 && error.errorCode == "insufficient_scope") onReadOnly(used)
+                if (error.status != 401) throw error
+                // The token ran out: renew it and ask once more. The account is only signed out when
+                // Simkl refuses the renewal too, not when the network does.
+                when (val refresh = refresh(used)) {
+                    is RefreshResult.Renewed -> try {
+                        send(request, refresh.authorization.accessToken)
+                    } catch (again: SimklApiException) {
+                        if (again.status == 401) onUnauthorized(refresh.authorization)
+                        throw again
                     }
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Throwable) {
-                    if (attempt == maxAttempts - 1) {
-                        throw SimklApiException(null, "transport_failure", "Simkl request failed", error)
+                    RefreshResult.Refused -> {
+                        onUnauthorized(used)
+                        throw error
                     }
-                    sleep(retryDelayMs(attempt, null, retryJitterMs()))
-                    return@repeat
-                }
-
-                logSyncResponse(request, response, attempt + 1)
-                if (request.path.startsWith("/scrobble/")) {
-                    Log.d(
-                        TRACKING_SCROBBLE_DIAGNOSTIC_TAG,
-                        "simkl client response path=${request.path} status=${response.status} attempt=${attempt + 1}"
-                    )
-                }
-                if (
-                    request.retryPolicy == SimklRetryPolicy.SYNC_WRITE &&
-                    response.status == 400 &&
-                    !syncWriteLockRetried &&
-                    response.errorCode(json) == "rate_limit" &&
-                    attempt < maxAttempts - 1
-                ) {
-                    syncWriteLockRetried = true
-                    sleep(SYNC_WRITE_LOCK_RETRY_DELAY_MS)
-                    return@repeat
-                }
-
-                when (classifySimklResponse(response.status, request.scrobbleStopConflictIsSuccess)) {
-                    SimklResponseAction.SUCCESS -> return@withLock response.toApiResponse()
-                    SimklResponseAction.SOFT_SUCCESS -> return@withLock response.toApiResponse(true)
-                    SimklResponseAction.REAUTHENTICATE -> {
-                        requestAuthorization?.let(onUnauthorized)
-                        throw response.toApiException(json)
-                    }
-                    SimklResponseAction.FAIL -> throw response.toApiException(json)
-                    SimklResponseAction.RETRY -> {
-                        // A 429 that names the daily allowance is not a burst that clears in a second:
-                        // retrying spends the attempts and hides the reset the user should see.
-                        if (attempt == maxAttempts - 1 || response.isDailyQuotaExceeded(json)) {
-                            throw response.toApiException(json)
-                        }
-                        sleep(
-                            retryDelayMs(
-                                attempt,
-                                response.headers.headerValue("retry-after"),
-                                retryJitterMs()
-                            )
-                        )
-                    }
+                    RefreshResult.Unavailable -> throw error
                 }
             }
-            error("Simkl request loop completed without a response")
         }
+    }
+
+    /** Renews a token in its last day. When that does not work, the token it still has goes out. */
+    private suspend fun refreshBeforeExpiry(current: SimklAuthorization): SimklAuthorization {
+        val expiresAt = current.expiresAtEpochMs ?: return current
+        val now = nowEpochMs()
+        if (current.refreshToken == null || expiresAt - now > REFRESH_BEFORE_EXPIRY_MS) return current
+        if (now < nextEarlyRefreshAtEpochMs) return current
+        return when (val result = refresh(current)) {
+            is RefreshResult.Renewed -> result.authorization
+            else -> {
+                nextEarlyRefreshAtEpochMs = nowEpochMs() + EARLY_REFRESH_RETRY_MS
+                current
+            }
+        }
+    }
+
+    /** Only called under [requestMutex]: each renewal ends the previous token at once. */
+    private suspend fun refresh(current: SimklAuthorization): RefreshResult {
+        val refreshToken = current.refreshToken ?: return RefreshResult.Refused
+        val response = try {
+            send(
+                SimklApiRequest(
+                    method = SimklHttpMethod.POST,
+                    path = "/oauth2/token",
+                    body = buildJsonObject {
+                        put("grant_type", "refresh_token")
+                        put("client_id", configuration.clientId)
+                        put("refresh_token", refreshToken)
+                    }.toString(),
+                    requiresAuthentication = false,
+                    retryPolicy = SimklRetryPolicy.NEVER
+                ),
+                token = null
+            )
+        } catch (error: SimklApiException) {
+            return if (error.status == 400 || error.status == 401) RefreshResult.Refused else RefreshResult.Unavailable
+        }
+        val grant = runCatching { json.decodeFromString<SimklPinResponse>(response.body) }.getOrNull()
+            ?.toGrant(nowEpochMs())
+            ?: return RefreshResult.Unavailable
+        if (!onRefreshed(current, grant)) return RefreshResult.Unavailable
+        return RefreshResult.Renewed(
+            current.copy(
+                accessToken = grant.accessToken,
+                refreshToken = grant.refreshToken ?: refreshToken,
+                expiresAtEpochMs = grant.expiresAtEpochMs
+            )
+        )
+    }
+
+    private sealed interface RefreshResult {
+        class Renewed(val authorization: SimklAuthorization) : RefreshResult
+        data object Refused : RefreshResult
+        /** No answer that settles it; the sign-in is kept. */
+        data object Unavailable : RefreshResult
+    }
+
+    private suspend fun send(request: SimklApiRequest, token: String?): SimklApiResponse {
+        val maxAttempts = if (request.retryPolicy == SimklRetryPolicy.NEVER) 1 else MAX_ATTEMPTS
+        var syncWriteLockRetried = false
+        repeat(maxAttempts) { attempt ->
+            val response = try {
+                executeRateLimited(request.method) {
+                    engine.execute(
+                        method = request.method.name,
+                        url = buildSimklApiUrl(configuration, request.path, request.query),
+                        headers = simklRequestHeaders(
+                            configuration = configuration,
+                            accessToken = token,
+                            contentTypeJson = request.method != SimklHttpMethod.GET
+                        ),
+                        body = request.body
+                    )
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                if (attempt == maxAttempts - 1) {
+                    throw SimklApiException(null, "transport_failure", "Simkl request failed", error)
+                }
+                sleep(retryDelayMs(attempt, null, retryJitterMs()))
+                return@repeat
+            }
+
+            logSyncResponse(request, response, attempt + 1)
+            if (request.path.startsWith("/scrobble/")) {
+                Log.d(
+                    TRACKING_SCROBBLE_DIAGNOSTIC_TAG,
+                    "simkl client response path=${request.path} status=${response.status} attempt=${attempt + 1}"
+                )
+            }
+            if (
+                request.retryPolicy == SimklRetryPolicy.SYNC_WRITE &&
+                response.status == 400 &&
+                !syncWriteLockRetried &&
+                response.errorCode(json) == "rate_limit" &&
+                attempt < maxAttempts - 1
+            ) {
+                syncWriteLockRetried = true
+                sleep(SYNC_WRITE_LOCK_RETRY_DELAY_MS)
+                return@repeat
+            }
+
+            when (classifySimklResponse(response.status, request.scrobbleStopConflictIsSuccess)) {
+                SimklResponseAction.SUCCESS -> return response.toApiResponse()
+                SimklResponseAction.SOFT_SUCCESS -> return response.toApiResponse(true)
+                SimklResponseAction.REAUTHENTICATE,
+                SimklResponseAction.FAIL -> throw response.toApiException(json)
+                SimklResponseAction.RETRY -> {
+                    // A 429 that names the daily allowance is not a burst that clears in a second:
+                    // retrying spends the attempts and hides the reset the user should see.
+                    if (attempt == maxAttempts - 1 || response.isDailyQuotaExceeded(json)) {
+                        throw response.toApiException(json)
+                    }
+                    sleep(
+                        retryDelayMs(
+                            attempt,
+                            response.headers.headerValue("retry-after"),
+                            retryJitterMs()
+                        )
+                    )
+                }
+            }
+        }
+        error("Simkl request loop completed without a response")
     }
 
     private suspend fun <T> executeRateLimited(
@@ -230,6 +314,8 @@ class SimklApiClient(
         const val MAX_ATTEMPTS = 5
         const val SYNC_WRITE_LOCK_RETRY_DELAY_MS = 3_000L
         const val RETRY_JITTER_BOUND_MS = 1_000L
+        const val REFRESH_BEFORE_EXPIRY_MS = 24 * 60 * 60 * 1_000L
+        const val EARLY_REFRESH_RETRY_MS = 10 * 60 * 1_000L
     }
 }
 

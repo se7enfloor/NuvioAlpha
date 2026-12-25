@@ -99,26 +99,17 @@ class XtreamRepository @Inject constructor(
 
     /** NuvioTV fork (Canlı TV yedek dosyası): this profile's accounts, logins included. */
     fun exportForBackup(): String =
-        json.encodeToString(StoredXtreamAccounts.serializer(), StoredXtreamAccounts(_accounts.value))
+        encodeAccountBackup(_accounts.value)
 
     /**
      * NuvioTV fork: adds the accounts of a backup ([exportForBackup]) to this profile. The same login
      * (server and username) already here takes the backup's name, password and choices.
      */
-    fun parseBackup(raw: String): List<XtreamAccount> =
-        json.decodeFromString(StoredXtreamAccounts.serializer(), raw).accounts
-            .map { it.copy(lastUpdatedMs = 0L, lastError = null, channelCount = 0) }
+    fun parseBackup(raw: String): List<XtreamAccount> = decodeAccountBackup(raw)
 
     suspend fun importFromBackup(incoming: List<XtreamAccount>) {
         if (incoming.isEmpty()) return
-        updateAccounts { list ->
-            val merged = list.toMutableList()
-            for (a in incoming) {
-                val i = merged.indexOfFirst { it.base() == a.base() && it.username == a.username }
-                if (i >= 0) merged[i] = a.copy(id = merged[i].id) else merged += a
-            }
-            merged
-        }
+        updateAccounts { list -> mergeAccounts(list, incoming) }
     }
 
     /** NuvioTV fork: the account's name on sources and in settings. Blank: back to the server's host. */
@@ -170,4 +161,24 @@ class XtreamRepository @Inject constructor(
     /** A file kept for one of the profile's logins. */
     internal fun accountFile(accountId: String, suffix: String): File =
         File(context.filesDir, "iptv/p${profileManager.activeProfileId.value}/$accountId$suffix")
+}
+
+private val backupJson = Json { ignoreUnknownKeys = true }
+
+internal fun encodeAccountBackup(accounts: List<XtreamAccount>): String =
+    backupJson.encodeToString(StoredXtreamAccounts.serializer(), StoredXtreamAccounts(accounts))
+
+/** The accounts of a backup, without what the other device last saw of them. */
+internal fun decodeAccountBackup(raw: String): List<XtreamAccount> =
+    backupJson.decodeFromString(StoredXtreamAccounts.serializer(), raw).accounts
+        .map { it.copy(lastUpdatedMs = 0L, lastError = null, channelCount = 0) }
+
+/** [incoming] over [current]: the same login (server and username) keeps its id here and takes the rest. */
+internal fun mergeAccounts(current: List<XtreamAccount>, incoming: List<XtreamAccount>): List<XtreamAccount> {
+    val merged = current.toMutableList()
+    for (a in incoming) {
+        val i = merged.indexOfFirst { it.base() == a.base() && it.username == a.username }
+        if (i >= 0) merged[i] = a.copy(id = merged[i].id) else merged += a
+    }
+    return merged
 }

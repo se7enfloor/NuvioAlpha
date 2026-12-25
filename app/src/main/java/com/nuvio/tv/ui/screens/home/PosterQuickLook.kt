@@ -3,9 +3,7 @@ package com.nuvio.tv.ui.screens.home
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,7 +13,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,7 +30,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -68,20 +63,12 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Icon
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import com.nuvio.tv.R
-import com.nuvio.tv.core.layout.RowSize
-import com.nuvio.tv.core.layout.RowSizes
 import com.nuvio.tv.domain.model.ContentType
-import com.nuvio.tv.domain.model.HomeRowDecoration
-import com.nuvio.tv.domain.model.HomeRowStyle
 import com.nuvio.tv.domain.model.MetaPreview
-import com.nuvio.tv.domain.model.RankFormat
 import com.nuvio.tv.ui.components.glass.QuickRow
 import com.nuvio.tv.ui.components.glass.overlayGlass
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -114,7 +101,7 @@ data class QuickAction(
 )
 
 /** Fills the whole window, so the content can be placed in window coordinates. */
-private object FullWindowPosition : PopupPositionProvider {
+internal object FullWindowPosition : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
         windowSize: IntSize,
@@ -128,7 +115,7 @@ private object FullWindowPosition : PopupPositionProvider {
  * The OK still held from the long press must not click the first row when it is released:
  * select keys are swallowed until a fresh press starts inside the overlay.
  */
-private fun Modifier.swallowHeldSelect(ready: Array<Boolean>): Modifier = this.onPreviewKeyEvent { event ->
+internal fun Modifier.swallowHeldSelect(ready: Array<Boolean>): Modifier = this.onPreviewKeyEvent { event ->
     val native = event.nativeKeyEvent
     val select = native.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
         native.keyCode == android.view.KeyEvent.KEYCODE_ENTER ||
@@ -411,279 +398,6 @@ private fun QuickMenu(
                     )
                 }
             )
-        }
-    }
-}
-
-internal val RowStyleOptions: List<Pair<HomeRowStyle?, Int>> = listOf(
-    null to R.string.home_row_style_default,
-    HomeRowStyle.PORTRAIT to R.string.home_row_style_portrait,
-    HomeRowStyle.LANDSCAPE to R.string.home_row_style_landscape,
-    HomeRowStyle.TOP10_PORTRAIT to R.string.home_row_style_top10_portrait,
-    HomeRowStyle.TOP10_LANDSCAPE to R.string.home_row_style_top10_landscape,
-    HomeRowStyle.TIMELINE to R.string.home_row_style_timeline,
-    HomeRowStyle.TIMELINE_LANDSCAPE to R.string.home_row_style_timeline_landscape,
-    HomeRowStyle.TITLED_STRIP to R.string.home_row_style_titled_strip,
-    HomeRowStyle.EXPANDING_POSTER to R.string.home_row_style_expanding_poster,
-    HomeRowStyle.SPOTLIGHT_POSTER to R.string.home_row_style_spotlight_poster
-)
-
-/** The small card silhouette in front of each style name. */
-@Composable
-private fun RowStyleGlyph(style: HomeRowStyle?, color: Color) {
-    val (w, h) = when {
-        style == null -> 11.dp to 11.dp
-        style == HomeRowStyle.TITLED_STRIP -> 14.dp to 7.dp
-        style == HomeRowStyle.SPOTLIGHT_POSTER -> 9.dp to 11.dp
-        style.isLandscape -> 14.dp to 9.dp
-        else -> 9.dp to 13.dp
-    }
-    Box(modifier = Modifier.size(18.dp), contentAlignment = Alignment.Center) {
-        Box(
-            modifier = Modifier
-                .size(width = w, height = h)
-                .clip(RoundedCornerShape(2.dp))
-                .background(color)
-        )
-    }
-}
-
-/**
- * Styles with a size to pick. Expanding-poster and spotlight cards follow the screen height, titled
- * strip cards are large already, and "Default" has no size of its own.
- */
-private val HomeRowStyle?.hasCardSize: Boolean
-    get() = this != null && this != HomeRowStyle.EXPANDING_POSTER &&
-        this != HomeRowStyle.SPOTLIGHT_POSTER && this != HomeRowStyle.TITLED_STRIP
-
-/** The sizes offered beside a style; small is only for collection cards, in their own menu. */
-private val StyleRowSizes = listOf(RowSize.MEDIUM, RowSize.LARGE)
-
-/** "‹ Medium ›" after a style's name. An arrow fades at its end of the range. */
-@Composable
-private fun RowSizeStepper(size: RowSize, color: Color, focused: Boolean) {
-    val label = stringResource(
-        when (size) {
-            RowSize.SMALL -> R.string.row_size_small
-            RowSize.MEDIUM -> R.string.row_size_medium
-            RowSize.LARGE -> R.string.row_size_large
-        }
-    )
-    OptionStepper(
-        label = label,
-        atStart = size == StyleRowSizes.first(),
-        atEnd = size == StyleRowSizes.last(),
-        color = color,
-        focused = focused
-    )
-}
-
-/** "‹ Classic ›": how the ranking styles above it draw their numbers. */
-@Composable
-private fun RankFormatStepper(format: RankFormat, color: Color, focused: Boolean) {
-    OptionStepper(
-        label = stringResource(
-            when (format) {
-                RankFormat.CLASSIC -> R.string.rank_format_classic
-                RankFormat.WIDE -> R.string.rank_format_wide
-                RankFormat.OUTLINE -> R.string.rank_format_outline
-                RankFormat.CORNER -> R.string.rank_format_corner
-            }
-        ),
-        atStart = format == RankFormat.entries.first(),
-        atEnd = format == RankFormat.entries.last(),
-        color = color,
-        focused = focused
-    )
-}
-
-@Composable
-private fun OptionStepper(label: String, atStart: Boolean, atEnd: Boolean, color: Color, focused: Boolean) {
-    val textAlpha = if (focused) 1f else 0.55f
-    @Composable
-    fun arrow(text: String, active: Boolean) = Text(
-        text = text,
-        color = color.copy(alpha = if (!focused) 0f else if (active) 1f else 0.25f),
-        fontSize = 16.sp,
-        maxLines = 1
-    )
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        arrow("‹", active = !atStart)
-        // A fixed width, so the arrows stay put while the name changes.
-        Text(
-            text = label,
-            color = color.copy(alpha = textAlpha),
-            fontSize = 12.sp,
-            maxLines = 1,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.width(58.dp)
-        )
-        arrow("›", active = !atEnd)
-    }
-}
-
-/** Left and right step through the sizes; neither moves focus. */
-private fun Modifier.stepRowSize(size: () -> RowSize, onSize: (RowSize) -> Unit): Modifier =
-    stepSideways { step -> StyleRowSizes.getOrNull(StyleRowSizes.indexOf(size()) + step)?.let(onSize) }
-
-private fun Modifier.stepSideways(onStep: (Int) -> Unit): Modifier =
-    this.onPreviewKeyEvent { event ->
-        val native = event.nativeKeyEvent
-        val step = when (native.keyCode) {
-            android.view.KeyEvent.KEYCODE_DPAD_LEFT -> -1
-            android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> 1
-            else -> return@onPreviewKeyEvent false
-        }
-        if (native.action == android.view.KeyEvent.ACTION_DOWN) {
-            onStep(step)
-        }
-        true
-    }
-
-/**
- * The row style list floating next to the card that was long-pressed: the current style is
- * filled white, the others are see-through, as in Nuvio Legacy. Left and right pick the card size
- * beside a style, for that style alone; OK applies both. [onSelect] gets no size when the row's size
- * is to stay as it is.
- */
-@Composable
-fun RowStylePicker(
-    current: HomeRowStyle?,
-    /** The row's key in [RowSizes]. */
-    sizeKey: String,
-    onSelect: (HomeRowStyle?, RowSize?) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val anchor = remember { PosterAnchor.recent(maxAgeMs = 60_000L) }
-    val accent = NuvioTheme.colors.Secondary
-    // The list names the ranking styles once; their number format has a row of its own.
-    val listed = current?.listed
-    var rankFormat by remember(sizeKey) { mutableStateOf(current?.rankFormat ?: RankFormat.CLASSIC) }
-    val currentIndex = RowStyleOptions.indexOfFirst { it.first == listed }.coerceAtLeast(0)
-    val requesters = remember { List(RowStyleOptions.size) { FocusRequester() } }
-    LaunchedEffect(Unit) { runCatching { requesters[currentIndex].requestFocus() } }
-    val sizes = remember(sizeKey) {
-        androidx.compose.runtime.mutableStateMapOf<HomeRowStyle, RowSize>().apply {
-            RowStyleOptions.forEach { (style, _) ->
-                if (style != null && style.hasCardSize) {
-                    val size = if (style == listed) RowSizes.of(sizeKey) else RowSizes.ofStyle(sizeKey, style.name)
-                    put(style, size.takeIf { it in StyleRowSizes } ?: RowSize.MEDIUM)
-                }
-            }
-        }
-    }
-    val appear = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { appear.animateTo(1f, tween(180)) }
-    val density = LocalDensity.current
-    val gap = with(density) { 12.dp.roundToPx() }
-    val margin = with(density) { 16.dp.roundToPx() }
-    val drop = with(density) { 40.dp.roundToPx() }
-
-    com.nuvio.tv.ui.components.OpenWindows.Track()
-    Popup(
-        popupPositionProvider = FullWindowPosition,
-        onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = true)
-    ) {
-        val selectReady = remember { arrayOf(false) }
-        Layout(
-            modifier = Modifier
-                .fillMaxSize()
-                .swallowHeldSelect(selectReady)
-                .background(Color.Black.copy(alpha = 0.25f)),
-            content = {
-                Column(
-                    modifier = Modifier
-                        .width(340.dp)
-                        .graphicsLayer { alpha = appear.value }
-                        .overlayGlass(RoundedCornerShape(20.dp), accent)
-                        .padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    RowStyleOptions.forEachIndexed { index, (style, label) ->
-                        val selected = style == listed
-                        // Null for the styles without a size to pick.
-                        val size = style?.let { sizes[it] }
-                        QuickRow(
-                            label = stringResource(label),
-                            selected = selected,
-                            onClick = {
-                                onSelect(
-                                    style?.withRankFormat(rankFormat),
-                                    when {
-                                        size != null -> size
-                                        // "Follow settings" and a titled strip start at the usual size.
-                                        (style == null || style == HomeRowStyle.TITLED_STRIP) &&
-                                            style != listed -> RowSize.MEDIUM
-                                        else -> null
-                                    }
-                                )
-                            },
-                            accent = accent,
-                            trailing = if (size != null) {
-                                { color, focused -> RowSizeStepper(size, color, focused) }
-                            } else {
-                                null
-                            },
-                            modifier = Modifier
-                                .heightIn(max = 36.dp)
-                                .then(
-                                    if (style != null && size != null) {
-                                        Modifier.stepRowSize({ sizes[style] ?: size }) { sizes[style] = it }
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .focusRequester(requesters[index]),
-                            leading = {
-                                RowStyleGlyph(style, if (selected) NuvioTheme.colors.OnSecondary else Color.White.copy(alpha = 0.85f))
-                            }
-                        )
-                        if (style == HomeRowStyle.TOP10_LANDSCAPE) {
-                            // OK applies the format to the row's ranking style, or starts the portrait one.
-                            QuickRow(
-                                label = stringResource(R.string.rank_format_title),
-                                onClick = {
-                                    val ranking = listed?.takeIf { it.decoration == HomeRowDecoration.RANK }
-                                        ?: HomeRowStyle.TOP10_PORTRAIT
-                                    onSelect(ranking.withRankFormat(rankFormat), sizes[ranking])
-                                },
-                                accent = accent,
-                                trailing = { color, focused -> RankFormatStepper(rankFormat, color, focused) },
-                                modifier = Modifier
-                                    .heightIn(max = 36.dp)
-                                    .stepSideways { step ->
-                                        RankFormat.entries.getOrNull(rankFormat.ordinal + step)?.let { rankFormat = it }
-                                    },
-                                leading = {
-                                    Box(modifier = Modifier.size(18.dp), contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = "1",
-                                            color = Color.White.copy(alpha = 0.85f),
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Black
-                                        )
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        ) { measurables, constraints ->
-            val screenW = constraints.maxWidth
-            val screenH = constraints.maxHeight
-            val panel = measurables[0].measure(Constraints(maxWidth = screenW, maxHeight = screenH - margin * 2))
-            val a = anchor ?: Rect(screenW / 3f, screenH / 3f, screenW / 3f, screenH * 2f / 3f)
-            layout(screenW, screenH) {
-                var x = a.right.toInt() + gap
-                if (x + panel.width > screenW - margin) x = a.left.toInt() - gap - panel.width
-                val y = (a.bottom.toInt() + drop - panel.height)
-                panel.place(
-                    x.coerceIn(margin, (screenW - panel.width - margin).coerceAtLeast(margin)),
-                    y.coerceIn(margin, (screenH - panel.height - margin).coerceAtLeast(margin))
-                )
-            }
         }
     }
 }

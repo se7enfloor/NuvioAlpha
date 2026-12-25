@@ -361,7 +361,13 @@ internal fun HomeViewModel.observeModernHomePresentationPipeline() {
                         }
                         .distinctUntilChanged()
 
-                    combine(uiState, _currentLocaleTag, posterOverlay) { state, localeTag, overlay ->
+                    val rowPreview = com.nuvio.tv.core.layout.RowStylePreview.look
+                        .map { look ->
+                            look?.takeUnless { it.rowKey.startsWith(com.nuvio.tv.core.layout.RowStylePreview.FOLDER_PREFIX) }
+                        }
+                        .distinctUntilChanged()
+
+                    combine(uiState, _currentLocaleTag, posterOverlay, rowPreview) { state, localeTag, overlay, preview ->
                         ModernHomePresentationInput(
                             homeRows = state.homeRows,
                             catalogRows = state.catalogRows,
@@ -369,6 +375,7 @@ internal fun HomeViewModel.observeModernHomePresentationPipeline() {
                             upcomingItems = overlay.upcomingItems,
                             useLandscapePosters = state.modernLandscapePostersEnabled,
                             rowStyles = state.modernRowStyles,
+                            preview = preview,
                             showCatalogTypeSuffix = state.catalogTypeSuffixEnabled,
                             showFullReleaseDate = state.showFullReleaseDate,
                             showImdbRatings = state.homeImdbRatingsVisibility.showRatings,
@@ -386,6 +393,7 @@ internal fun HomeViewModel.observeModernHomePresentationPipeline() {
                                 && old.upcomingItems == new.upcomingItems
                                 && old.useLandscapePosters == new.useLandscapePosters
                                 && old.rowStyles == new.rowStyles
+                                && old.preview == new.preview
                                 && old.showCatalogTypeSuffix == new.showCatalogTypeSuffix
                                 && old.showFullReleaseDate == new.showFullReleaseDate
                                 && old.showImdbRatings == new.showImdbRatings

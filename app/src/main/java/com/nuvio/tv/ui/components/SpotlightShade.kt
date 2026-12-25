@@ -42,7 +42,15 @@ private const val SHADE_BLUR_RADIUS = 4
  * Until it has loaded, and while [artHidden] (a trailer covers the art), [fallback] is drawn instead.
  */
 @Composable
-internal fun SpotlightShade(imageUrl: String?, revalidationKey: Int, artHidden: Boolean, fallback: Brush) {
+internal fun SpotlightShade(
+    imageUrl: String?,
+    revalidationKey: Int,
+    artHidden: Boolean,
+    fallback: Brush,
+    /** Which part of the art the card shows, as in its own image. */
+    biasX: Float = 0f,
+    biasY: Float = 0f
+) {
     val context = LocalContext.current
     var loaded by remember(imageUrl) { mutableStateOf(false) }
     val shadeAlpha = animateFloatAsState(
@@ -62,14 +70,14 @@ internal fun SpotlightShade(imageUrl: String?, revalidationKey: Int, artHidden: 
             }
     )
     if (imageUrl.isNullOrBlank()) return
-    val model = remember(context, imageUrl, revalidationKey) {
+    val model = remember(context, imageUrl, revalidationKey, biasX, biasY) {
         ImageRequest.Builder(context)
             .data(imageUrl)
             .size(SHADE_WIDTH * 2, SHADE_HEIGHT * 2)
             .scale(Scale.FILL)
             .allowHardware(false)
-            .memoryCacheKey("${imageUrl}_spotlightShade_v$revalidationKey")
-            .transformations(SpotlightShadeTransformation)
+            .memoryCacheKey("${imageUrl}_spotlightShade_${biasX}_${biasY}_v$revalidationKey")
+            .transformations(SpotlightShadeTransformation(biasX, biasY))
             .build()
     }
     AsyncImage(
@@ -84,18 +92,18 @@ internal fun SpotlightShade(imageUrl: String?, revalidationKey: Int, artHidden: 
 }
 
 /** Turns card art into the see-through overlay [SpotlightShade] draws over the sharp art. */
-private object SpotlightShadeTransformation : Transformation() {
-    override val cacheKey: String = "spotlight_shade_v1"
+private class SpotlightShadeTransformation(private val biasX: Float, private val biasY: Float) : Transformation() {
+    override val cacheKey: String = "spotlight_shade_v3_${biasX}_$biasY"
 
     override suspend fun transform(input: Bitmap, size: Size): Bitmap {
         val w = SHADE_WIDTH
         val h = SHADE_HEIGHT
-        // The same centre crop as the card.
+        // The same crop as the card.
         val scale = max(w.toFloat() / input.width, h.toFloat() / input.height)
         val cropW = (w / scale).roundToInt().coerceIn(1, input.width)
         val cropH = (h / scale).roundToInt().coerceIn(1, input.height)
-        val left = (input.width - cropW) / 2
-        val top = (input.height - cropH) / 2
+        val left = ((input.width - cropW) * (1f + biasX) / 2f).roundToInt().coerceIn(0, input.width - cropW)
+        val top = ((input.height - cropH) * (1f + biasY) / 2f).roundToInt().coerceIn(0, input.height - cropH)
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         Canvas(out).drawBitmap(
             input,
@@ -118,6 +126,8 @@ internal object SpotlightShadeColors {
     /** Contrast of white text on the shaded art. Higher is darker; 12.5 turned pink art maroon. */
     private const val TEXT_CONTRAST = 10f
     private const val TINT_LEVEL = 0.22f
+    /** Share of the blurred art at the bottom; the sharp art keeps showing through the rest. */
+    private const val MAX_BLUR = 0.85f
 
     /** How strongly the dark tone covers art whose text area averages this colour (0..255). */
     fun darknessFor(r: Float, g: Float, b: Float): Float {
@@ -149,8 +159,8 @@ internal object SpotlightShadeColors {
         val darkness = darknessFor(r, g, b)
         for (y in 0 until h) {
             val pos = (y + 0.5f) / h
-            val blur = ramp(pos, 0.52f, 0.74f)
-            val dark = darkness * ramp(pos, 0.46f, 0.72f) + 0.06f * ramp(pos, 0.72f, 1f)
+            val blur = MAX_BLUR * ramp(pos, 0.60f, 0.82f)
+            val dark = darkness * ramp(pos, 0.54f, 0.76f) + 0.06f * ramp(pos, 0.76f, 1f)
             val alpha = 1f - (1f - blur) * (1f - dark)
             // The dark tone lies over the blurred art; both are merged into one see-through colour.
             val tintShare = if (alpha > 0f) dark / alpha else 0f

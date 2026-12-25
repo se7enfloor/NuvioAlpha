@@ -23,6 +23,19 @@ object UiEffects {
     private val _showClock = MutableStateFlow(true)
     val showClock: StateFlow<Boolean> = _showClock.asStateFlow()
 
+    private val _wideHero = MutableStateFlow(true)
+    /** A larger hero picture whose shade is softer and ends sooner. Off is the smaller, older hero. */
+    val wideHero: StateFlow<Boolean> = _wideHero.asStateFlow()
+
+    private val _quickRows = MutableStateFlow(false)
+    /** Home rows reach the focused card in about half the time. Off is the usual speed. */
+    val quickRows: StateFlow<Boolean> = _quickRows.asStateFlow()
+
+    fun updateHome(wideHero: Boolean, quickRows: Boolean) {
+        _wideHero.value = wideHero
+        _quickRows.value = quickRows
+    }
+
     fun update(lightMode: Boolean, pageTransitions: Boolean, showClock: Boolean) {
         _lightMode.value = lightMode
         _pageTransitions.value = pageTransitions

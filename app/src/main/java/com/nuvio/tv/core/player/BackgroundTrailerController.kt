@@ -30,6 +30,8 @@ class BackgroundTrailerRequest(
     val seekDeltaMs: Long = 0L,
     val bounds: Rect? = null,
     val overscanZoom: Float = 1f,
+    /** Moves a trailer with baked-in bars up so its picture starts at the top edge. */
+    val liftLetterbox: Boolean = false,
     val alpha: () -> Float = { 1f },
     val onEnded: () -> Unit = {},
     val onFirstFrameRendered: () -> Unit = {},
@@ -48,6 +50,7 @@ class BackgroundTrailerRequest(
         seekDeltaMs = seekDeltaMs,
         bounds = bounds,
         overscanZoom = overscanZoom,
+        liftLetterbox = liftLetterbox,
         alpha = alpha,
         onEnded = onEnded,
         onFirstFrameRendered = onFirstFrameRendered,
@@ -66,7 +69,8 @@ class BackgroundTrailerRequest(
             seekRequestToken == other.seekRequestToken &&
             seekDeltaMs == other.seekDeltaMs &&
             bounds == other.bounds &&
-            overscanZoom == other.overscanZoom
+            overscanZoom == other.overscanZoom &&
+            liftLetterbox == other.liftLetterbox
 }
 
 data class BackgroundTrailerTransfer(
@@ -152,6 +156,7 @@ class BackgroundTrailerController @Inject constructor() {
             autoCropLetterbox = active.autoCropLetterbox,
             bounds = active.bounds,
             overscanZoom = active.overscanZoom,
+            liftLetterbox = active.liftLetterbox,
             alpha = { frozenAlpha },
             onEnded = active.onEnded,
             onFirstFrameRendered = active.onFirstFrameRendered

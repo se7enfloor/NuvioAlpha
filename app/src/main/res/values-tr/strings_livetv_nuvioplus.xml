@@ -1411,13 +1411,6 @@
     <string name="home_live_heading">Modern ana sayfada Canlı TV</string>
     <string name="home_live_keep">Ana sayfada Canlı TV oynamaya devam etsin</string>
     <string name="home_live_keep_hint">Film ve dizilere göz atarken rehber önizlemesi sağda kalsın.</string>
-    <string name="home_live_mute">Ana sayfa önizlemesinin sesini kapat</string>
-    <string name="home_live_mute_hint">Canlı TV’ye dönünce ses geri gelir.</string>
-    <string name="home_live_never">Hiçbir zaman</string>
-    <string name="home_live_rows">Ana sayfada kanal önizlemesi</string>
-    <string name="home_live_rows_hint">Önizlemek için kanalda OK’a basın. Tam ekran için tekrar OK. Geri rehbere döner.</string>
-    <string name="home_live_timeout">Ana sayfa önizleme süresi</string>
-    <string name="home_live_timeout_hint">Ana sayfada bu kadar süre geçince canlı yayını durdur.</string>
     <string name="iptv_settings_auto_clean_channel_names">Kanal adlarını otomatik sadeleştir</string>
     <string name="iptv_settings_auto_clean_channel_names_summary">Kanal adlarının başındaki ya da sonundaki NL, US, UK gibi ülke etiketlerini kaldırır (NL: Ziggo Sport, ESPN (US)). US Open gibi gerçek adlara dokunulmaz. Sizin yeniden adlandırdığınız adlar hiç değişmez.</string>
     <string name="iptv_settings_modern_bar_fade">Solma</string>

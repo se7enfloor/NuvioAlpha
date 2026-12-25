@@ -32,6 +32,8 @@ data class SimklSettingsUiState(
     val isLoading: Boolean = false,
     val isPolling: Boolean = false,
     val username: String? = null,
+    /** Connected, but Simkl takes nothing from this sign-in until the account is connected again. */
+    val needsReconnect: Boolean = false,
     val userCode: String? = null,
     val verificationUri: String? = null,
     val expiresAtEpochMs: Long? = null,
@@ -64,6 +66,7 @@ class SimklSettingsViewModel @Inject constructor(
                         credentialsConfigured = authRepository.hasRequiredCredentials(),
                         isPolling = state.mode == SimklConnectionMode.AWAITING_APPROVAL && current.isPolling,
                         username = state.username,
+                        needsReconnect = state.needsReconnect,
                         userCode = state.pinSession?.userCode,
                         verificationUri = state.pinSession?.verificationUri,
                         expiresAtEpochMs = state.pinSession?.expiresAtEpochMs,

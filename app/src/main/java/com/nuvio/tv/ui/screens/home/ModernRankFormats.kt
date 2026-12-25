@@ -55,10 +55,27 @@ internal class RankNumbers(
     isLandscape: Boolean,
     cardHeight: Dp,
     itemSpacing: Dp,
-    density: Density
+    density: Density,
+    /**
+     * The row's focus frame stays put: every number gets the same room ([slot]) and two digits are
+     * drawn as small as they need to be to fit in it. An outline number starts where the row's title
+     * does; a wide one stands halfway between the card before it and the frame.
+     */
+    private val pinned: Boolean = false
 ) {
     /** Where a number's digits are drawn, and the room it takes before its card, in pixels. */
-    class Placed(val text: String, val digitX: FloatArray, val inkWidth: Float, val lead: Float, val room: Float)
+    class Placed(
+        val text: String,
+        val digitX: FloatArray,
+        val inkWidth: Float,
+        val lead: Float,
+        val room: Float,
+        /** How far right, under its card, a wide number rests until its card has focus. */
+        val restShift: Float,
+        val baseline: Float,
+        val fill: Paint,
+        val stroke: Paint
+    )
 
     private val outline = format == RankFormat.OUTLINE
     private val cardHeightPx = with(density) { cardHeight.toPx() }
@@ -68,14 +85,14 @@ internal class RankNumbers(
         else -> WIDE_HEIGHT_PORTRAIT
     }
     private val outlineWidth = with(density) { 2.5.dp.toPx() }
-    private val gap = with(density) { 4.dp.toPx() }
+    private val itemSpacingPx = with(density) { itemSpacing.toPx() }
     private val leadPx = with(density) {
         (cardHeightPx * WIDE_LEAD + 8.dp.toPx() - itemSpacing.toPx()).coerceAtLeast(0f)
     }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = ResourcesCompat.getFont(
             context,
-            if (outline) R.font.rank_digits_outline else R.font.rank_digits_wide
+            if (outline) R.font.rank_digits_outline else R.font.rank_digits_heavy
         )
         textSize = digitHeight / DIGIT_EM
         color = if (outline) OUTLINE_FILL else android.graphics.Color.WHITE
@@ -89,42 +106,77 @@ internal class RankNumbers(
     private val digitWidth = Rect().let { fill.getTextBounds("8", 0, 1, it); it.width().toFloat() }
     private val placed = HashMap<Int, Placed>()
 
-    val baseline: Float = (cardHeightPx + digitHeight) / 2f
+    private val tuck = if (outline) digitWidth * OUTLINE_TUCK else cardHeightPx * WIDE_TUCK
+    private val widestDigit = if (pinned) (1..9).maxOf { measure(it, fill).second } else 0f
+    private val pairScale = if (pinned) {
+        val edges = if (outline) outlineWidth * 2f else 0f
+        val widestPair = (10..MODERN_RANK_LIMIT).maxOf { measure(it, fill).second }
+        ((widestDigit - edges) / (widestPair - edges)).coerceAtMost(1f)
+    } else {
+        1f
+    }
+    private val pairFill = Paint(fill).apply { textSize = fill.textSize * pairScale }
+    private val pairStroke = Paint(stroke).apply { textSize = stroke.textSize * pairScale }
 
-    /** How far right, under its card, a number rests until its card has focus. */
-    val restShift: Float = if (outline) 0f else digitWidth * WIDE_REST_SHIFT
+    /** Room before every card of a row with a pinned frame; 0 when each number takes its own. */
+    val slot: Int = if (pinned) kotlin.math.ceil(widestDigit - tuck).toInt() else 0
 
-    fun placed(rank: Int): Placed = placed.getOrPut(rank) {
+    private val restShift: Float = if (outline) 0f else digitWidth * WIDE_REST_SHIFT
+
+    /** Where each digit's pen goes, and how wide the whole number is. */
+    private fun measure(rank: Int, paint: Paint): Pair<FloatArray, Float> {
         val text = rank.toString()
-        val spacing = fill.textSize * if (outline) OUTLINE_SPACING else WIDE_SPACING
+        val spacing = paint.textSize * if (outline) OUTLINE_SPACING else WIDE_SPACING
         val edge = if (outline) outlineWidth else 0f
         val bounds = Rect()
         val xs = FloatArray(text.length)
         var pen = 0f
         var end = 0f
         text.forEachIndexed { i, _ ->
-            fill.getTextBounds(text, i, i + 1, bounds)
+            paint.getTextBounds(text, i, i + 1, bounds)
             if (i == 0) pen = edge - bounds.left
             xs[i] = pen
             end = pen + bounds.right + edge
-            pen += fill.measureText(text, i, i + 1) + spacing
+            pen += paint.measureText(text, i, i + 1) + spacing
         }
+        return xs to end
+    }
+
+    fun placed(rank: Int): Placed = placed.getOrPut(rank) {
+        val small = pinned && rank > 9
+        val paint = if (small) pairFill else fill
+        val (xs, end) = measure(rank, paint)
         // The first number has no card before it: it starts where the row's title does.
-        val lead = if (rank == 1) 0f else leadPx
-        val room = lead + if (outline) end - digitWidth * OUTLINE_TUCK else end + gap
-        Placed(text, xs, end, lead, room)
+        val lead = when {
+            // The gap before the slot is free too, so this is a little left of the slot's start.
+            pinned && !outline -> (slot - itemSpacingPx - end) / 2f
+            rank == 1 || pinned -> 0f
+            else -> leadPx
+        }
+        Placed(
+            text = rank.toString(),
+            digitX = xs,
+            inkWidth = end,
+            lead = lead,
+            room = if (pinned) slot.toFloat() else lead + end - tuck,
+            // Under a pinned frame it rests as far under its card as if it started with the slot.
+            restShift = if (pinned) restShift - lead else restShift,
+            baseline = (cardHeightPx + digitHeight * if (small) pairScale else 1f) / 2f,
+            fill = paint,
+            stroke = if (small) pairStroke else stroke
+        )
     }
 
     fun draw(canvas: android.graphics.Canvas, number: Placed, left: Float) {
         if (!outline) {
-            fill.shader = LinearGradient(
+            number.fill.shader = LinearGradient(
                 left, 0f, left + number.inkWidth, 0f, WIDE_COLORS, WIDE_STOPS, Shader.TileMode.CLAMP
             )
         }
         number.text.forEachIndexed { i, _ ->
             val x = left + number.digitX[i]
-            if (outline) canvas.drawText(number.text, i, i + 1, x, baseline, stroke)
-            canvas.drawText(number.text, i, i + 1, x, baseline, fill)
+            if (outline) canvas.drawText(number.text, i, i + 1, x, number.baseline, number.stroke)
+            canvas.drawText(number.text, i, i + 1, x, number.baseline, number.fill)
         }
     }
 
@@ -132,19 +184,23 @@ internal class RankNumbers(
         /** Height of a digit as a share of the font size, in both fonts. */
         const val DIGIT_EM = 0.70f
         const val WIDE_HEIGHT_PORTRAIT = 0.50f
-        const val WIDE_HEIGHT_LANDSCAPE = 0.62f
-        const val WIDE_SPACING = -0.05f
+        const val WIDE_HEIGHT_LANDSCAPE = 0.64f
+        const val WIDE_SPACING = -0.012f
         const val WIDE_LEAD = 0.09f
-        const val WIDE_REST_SHIFT = 0.24f
+        /** The end of a number runs under its card by this share of the card's height. */
+        const val WIDE_TUCK = 0.02f
+        const val WIDE_REST_SHIFT = 0.10f
         const val OUTLINE_HEIGHT = 0.92f
         const val OUTLINE_SPACING = -0.09f
         /** Share of one digit's width that runs under the card. */
         const val OUTLINE_TUCK = 0.20f
         val OUTLINE_FILL = 0xFF0D0E11.toInt()
         val OUTLINE_STROKE = 0xFF7A7E87.toInt()
-        /** The light is strongest at the left, where the number comes out from under the card. */
-        val WIDE_COLORS = intArrayOf(0xFFF5F7FA.toInt(), 0xEDF0F3F7.toInt(), 0xA8E1E5EB.toInt())
-        val WIDE_STOPS = floatArrayOf(0f, 0.6f, 1f)
+        /** Even light on the left two fifths, half of it from four fifths on, where the card is. */
+        val WIDE_COLORS = intArrayOf(
+            0xFFF2F2F2.toInt(), 0xFFF2F2F2.toInt(), 0xB9F2F2F2.toInt(), 0x82F2F2F2.toInt(), 0x82F2F2F2.toInt()
+        )
+        val WIDE_STOPS = floatArrayOf(0f, 0.4f, 0.6f, 0.8f, 1f)
     }
 }
 
@@ -170,7 +226,7 @@ internal fun ModernRankFormatCard(
     if (moves) {
         LaunchedEffect(progress) {
             snapshotFlow { latestRaised.value() }.collectLatest { up ->
-                progress.animateTo(if (up) 1f else 0f, LEGACY_ROW_SCROLL_SPRING)
+                progress.animateTo(if (up) 1f else 0f, rowScrollSpring(com.nuvio.tv.ui.theme.UiEffects.quickRows.value))
             }
         }
     }
@@ -182,7 +238,7 @@ internal fun ModernRankFormatCard(
                 .graphicsLayer {
                     if (moves) {
                         val p = progress.value.coerceIn(0f, 1f)
-                        translationX = (1f - p) * numbers.restShift * if (rtl) -1f else 1f
+                        translationX = (1f - p) * number.restShift * if (rtl) -1f else 1f
                         alpha = WIDE_REST_ALPHA + (1f - WIDE_REST_ALPHA) * p
                         // The digits do not overlap, so no off-screen buffer is needed.
                         compositingStrategy = CompositingStrategy.ModulateAlpha
@@ -197,7 +253,7 @@ internal fun ModernRankFormatCard(
     }
 }
 
-private const val WIDE_REST_ALPHA = 0.48f
+private const val WIDE_REST_ALPHA = 0.51f
 
 private val RankDigitsFamily = FontFamily(Font(R.font.rank_digits_wide))
 

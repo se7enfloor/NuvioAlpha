@@ -295,7 +295,9 @@ internal fun ModernHeroScene(
     requestWidthPx: Int,
     requestHeightPx: Int,
     onTrailerEnded: () -> Unit,
-    onFirstFrameRendered: () -> Unit
+    onFirstFrameRendered: () -> Unit,
+    /** How visible the whole hero is, for the trailer: it is drawn in a layer of its own. */
+    heroAlpha: () -> Float = { 1f }
 ) {
     ModernHeroMediaLayer(
         heroBackdrop = { state().heroBackdrop },
@@ -311,7 +313,8 @@ internal fun ModernHeroScene(
         onFirstFrameRendered = onFirstFrameRendered,
         modifier = modifier,
         requestWidthPx = requestWidthPx,
-        requestHeightPx = requestHeightPx
+        requestHeightPx = requestHeightPx,
+        heroAlpha = heroAlpha
     )
     ModernHeroGradientLayer(
         bgColor = bgColor,
@@ -335,8 +338,10 @@ internal fun ModernHeroMediaLayer(
     onFirstFrameRendered: () -> Unit,
     modifier: Modifier,
     requestWidthPx: Int,
-    requestHeightPx: Int
+    requestHeightPx: Int,
+    heroAlpha: () -> Float = { 1f }
 ) {
+    val latestHeroAlpha = rememberUpdatedState(heroAlpha)
     val latestShouldPlayHeroTrailer = rememberUpdatedState(shouldPlayHeroTrailer)
     val latestHeroTrailerFirstFrameRendered = rememberUpdatedState(heroTrailerFirstFrameRendered)
     val latestHeroBackdrop = rememberUpdatedState(heroBackdrop)
@@ -444,6 +449,7 @@ internal fun ModernHeroMediaLayer(
     }
 
     var heroMediaRect by remember { mutableStateOf<Rect?>(null) }
+    val wideHeroMedia by UiEffects.wideHero.collectAsState()
     Box(
         modifier = modifier.onGloballyPositioned { coordinates ->
             val rect = Rect(coordinates.positionInWindow(), coordinates.size.toSize())
@@ -496,7 +502,7 @@ internal fun ModernHeroMediaLayer(
             val mutedVal = if (trailerUrlVal != null) muted() else false
             val latestOnTrailerEnded by rememberUpdatedState(onTrailerEnded)
             val latestOnFirstFrameRendered by rememberUpdatedState(onFirstFrameRendered)
-            val request = remember(trailerUrlVal, audioUrlVal, mutedVal, fullScreenVal, mediaRect) {
+            val request = remember(trailerUrlVal, audioUrlVal, mutedVal, fullScreenVal, mediaRect, wideHeroMedia) {
                 trailerUrlVal?.let { url ->
                     BackgroundTrailerRequest(
                         videoUrl = url,
@@ -505,7 +511,13 @@ internal fun ModernHeroMediaLayer(
                         autoCropLetterbox = fullScreenVal,
                         bounds = if (fullScreenVal) null else mediaRect,
                         overscanZoom = if (fullScreenVal) 1f else MODERN_TRAILER_OVERSCAN_ZOOM,
-                        alpha = { if (releasingTrailer) 1f else transitionProgressState.value },
+                        // Only the wide hero has a bottom fade long enough to hide what moves up.
+                        liftLetterbox = wideHeroMedia && !fullScreenVal,
+                        // Held at full while the picture under it loads, but never longer than the
+                        // hero itself: it stayed behind the cards of a spotlight or expanding row.
+                        alpha = {
+                            (if (releasingTrailer) 1f else transitionProgressState.value) * latestHeroAlpha.value()
+                        },
                         onEnded = { latestOnTrailerEnded() },
                         onFirstFrameRendered = { latestOnFirstFrameRendered() }
                     )
@@ -557,6 +569,7 @@ internal fun ModernHeroGradientLayer(
     modifier: Modifier
 ) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val wideHero by UiEffects.wideHero.collectAsState()
     Box(
         modifier = modifier
             .graphicsLayer {
@@ -564,8 +577,15 @@ internal fun ModernHeroGradientLayer(
             }
             .drawWithCache {
                 val fullScreen = isFullScreen()
-                val horizontalFadeEndX = size.width * if (fullScreen) 0.65f else 0.45f
-                val colorStops = if (fullScreen) {
+                val wide = wideHero && !fullScreen
+                val horizontalFadeEndX = size.width * when {
+                    fullScreen -> 0.65f
+                    wide -> WIDE_HERO_SIDE_FADE_END
+                    else -> 0.45f
+                }
+                val colorStops = if (wide) {
+                    smoothFadeStops(bgColor, fadeOut = true)
+                } else if (fullScreen) {
                     arrayOf(
                         0.0f to bgColor,
                         0.22f to bgColor.copy(alpha = 0.90f),
@@ -596,9 +616,15 @@ internal fun ModernHeroGradientLayer(
                     )
                 }
 
-                val bottomStripStartY = size.height * if (fullScreen) 0.64f else 0.82f
+                val bottomStripStartY = size.height * when {
+                    fullScreen -> 0.64f
+                    wide -> WIDE_HERO_BOTTOM_FADE_START
+                    else -> 0.82f
+                }
                 val verticalGradient = Brush.verticalGradient(
-                    colorStops = if (fullScreen) {
+                    colorStops = if (wide) {
+                        smoothFadeStops(bgColor, fadeOut = false)
+                    } else if (fullScreen) {
                         arrayOf(
                             0.0f to Color.Transparent,
                             0.30f to bgColor.copy(alpha = 0.35f),
@@ -614,7 +640,7 @@ internal fun ModernHeroGradientLayer(
                         )
                     },
                     startY = bottomStripStartY,
-                    endY = size.height
+                    endY = size.height * if (wide) WIDE_HERO_BOTTOM_FADE_END else 1f
                 )
 
                 onDrawBehind {
@@ -972,6 +998,25 @@ private fun HeroMetaDivider(
 }
 
 internal const val HOME_HERO_TRAILER_OWNER = "home_hero"
+/**
+ * The wide hero's shade, as shares of the picture. Measured on Prime Video by laying a hero over the
+ * same picture without a shade: opaque at the start edge, clear at 55% of the screen's width, and
+ * downwards from 20% to 68% of its height, both along an S curve.
+ */
+private const val WIDE_HERO_SIDE_FADE_END = 0.355f
+private const val WIDE_HERO_BOTTOM_FADE_START = 0.284f
+private const val WIDE_HERO_BOTTOM_FADE_END = 0.973f
+
+/** [color] from opaque to clear, or the other way, along an S curve (smoothstep). */
+private fun smoothFadeStops(color: Color, fadeOut: Boolean): Array<Pair<Float, Color>> =
+    Array(SMOOTH_FADE_STEPS + 1) { step ->
+        val t = step / SMOOTH_FADE_STEPS.toFloat()
+        val eased = t * t * (3f - 2f * t)
+        t to color.copy(alpha = if (fadeOut) 1f - eased else eased)
+    }
+
+private const val SMOOTH_FADE_STEPS = 16
+
 private const val HERO_TRAILER_HOLD_MS = 700L
 private const val HERO_TRAILER_RELEASE_DELAY_MS = 1000L
 

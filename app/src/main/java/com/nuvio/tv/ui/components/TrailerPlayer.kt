@@ -20,12 +20,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalView
 import kotlin.math.max
 import kotlin.math.min
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -44,11 +48,14 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
 import com.nuvio.tv.core.player.LetterboxDetector
+import com.nuvio.tv.core.player.LetterboxLift
+import com.nuvio.tv.core.player.LetterboxMemory
 import com.nuvio.tv.core.player.LetterboxSampler
 import com.nuvio.tv.core.player.LetterboxTracker
 import com.nuvio.tv.core.player.LocalTrailerPlayerPool
 import com.nuvio.tv.core.player.TrailerPlayerPool
 import com.nuvio.tv.core.player.fitToFillScale
+import com.nuvio.tv.core.player.letterboxLift
 import com.nuvio.tv.data.local.SubtitleStyleSettings
 import com.nuvio.tv.data.trailer.TrailerSubtitleTrack
 import com.nuvio.tv.ui.screens.player.SUBTITLE_BASE_TEXT_SP
@@ -110,6 +117,10 @@ fun TrailerPlayer(
     // Limits the total enlargement of [cropToFill] and [autoCropLetterbox] together; black bars stay
     // where the video doesn't reach. Null fills the view whatever the enlargement.
     maxFillZoom: Float? = null,
+    // When set, a video with baked-in bars is moved up until its picture starts at the top edge, and
+    // enlarged up to this much in total. [outerZoom] is what the parent already enlarges it by.
+    liftMaxZoom: Float? = null,
+    outerZoom: Float = 1f,
     modifier: Modifier = Modifier,
     enter: EnterTransition = fadeIn(animationSpec = tween(800)),
     exit: ExitTransition = fadeOut(animationSpec = tween(500)),
@@ -149,8 +160,11 @@ fun TrailerPlayer(
         label = "trailerFirstFrameAlpha"
     )
     val playerViewRef = remember { mutableStateOf<PlayerView?>(null) }
-    var letterboxZoom by remember(trailerUrl) { mutableFloatStateOf(incomingHandoff?.letterboxZoom ?: 1f) }
-    var letterboxZoomLocked by remember(trailerUrl) { mutableStateOf(incomingHandoff?.letterboxZoom != null) }
+    val knownLetterboxZoom = remember(trailerUrl) {
+        incomingHandoff?.letterboxZoom ?: if (liftMaxZoom != null) LetterboxMemory.get(trailerUrl) else null
+    }
+    var letterboxZoom by remember(trailerUrl) { mutableFloatStateOf(knownLetterboxZoom ?: 1f) }
+    var letterboxZoomLocked by remember(trailerUrl) { mutableStateOf(knownLetterboxZoom != null) }
     val lastBounds = remember { arrayOfNulls<Rect>(1) }
 
     // Use the shared pool instance instead of creating a new ExoPlayer per focus.
@@ -171,10 +185,26 @@ fun TrailerPlayer(
     // With a limit the video is fitted, not cropped, by the view, and all the enlargement is done here.
     val useViewCrop = cropToFill && maxFillZoom == null
     val wantedZoom = if (autoCropLetterbox) letterboxZoom else 1f
+    // A video narrower than the view already loses its top and bottom to the crop.
+    val lift = if (liftMaxZoom != null && videoAspect >= viewAspect * 0.98f) {
+        letterboxLift(letterboxZoom, outerZoom, liftMaxZoom)
+    } else {
+        LetterboxLift.None
+    }
+    val liftShiftState = animateFloatAsState(
+        targetValue = lift.shift,
+        animationSpec = if (hasRenderedFirstFrame) tween(durationMillis = 400) else snap(),
+        label = "trailerLetterboxLift"
+    )
+    val liftFadeState = animateFloatAsState(
+        targetValue = if (lift.shift < 0f) 1f else 0f,
+        animationSpec = if (hasRenderedFirstFrame) tween(durationMillis = 400) else snap(),
+        label = "trailerLetterboxLiftFade"
+    )
     val letterboxZoomState = animateFloatAsState(
         targetValue = when {
             maxFillZoom == null -> wantedZoom
-            cropToFill -> min(fitToFillScale(videoAspect, viewAspect) * wantedZoom, maxFillZoom)
+            cropToFill -> min(fitToFillScale(videoAspect, viewAspect) * wantedZoom * lift.scale, maxFillZoom)
             else -> 1f
         },
         // The size is only known just before the first frame; don't show that step as a zoom.
@@ -252,7 +282,10 @@ fun TrailerPlayer(
 
     val letterboxDetectionEnabled = autoCropLetterbox || detectLetterbox
     LaunchedEffect(letterboxDetectionEnabled, hasRenderedFirstFrame, trailerPlayer) {
-        if (letterboxZoomLocked) return@LaunchedEffect
+        if (letterboxZoomLocked) {
+            if (hasRenderedFirstFrame) resolvedPool?.onLetterboxZoomChanged(ownerToken, letterboxZoom)
+            return@LaunchedEffect
+        }
         letterboxZoom = 1f
         if (!letterboxDetectionEnabled || !hasRenderedFirstFrame) return@LaunchedEffect
         val player = trailerPlayer ?: return@LaunchedEffect
@@ -267,6 +300,7 @@ fun TrailerPlayer(
                 val bar = sampler.sample(textureView) ?: continue
                 letterboxZoom = tracker.onSample(bar) ?: continue
                 resolvedPool?.onLetterboxZoomChanged(ownerToken, letterboxZoom)
+                LetterboxMemory.put(trailerUrl, letterboxZoom)
                 break
             }
         } finally {
@@ -431,7 +465,34 @@ fun TrailerPlayer(
                         resolvedPool?.onOwnerBounds(ownerToken, bounds)
                     }
                     .clipToBounds()
+                    .drawWithCache {
+                        val fade = liftFadeState.value * playerAlphaState.value
+                        if (fade <= 0f) return@drawWithCache onDrawWithContent { drawContent() }
+                        // Where the picture inside the bars ends once moved up. The screen's own bottom
+                        // fade reaches further down, so without this the picture would end in a line.
+                        val frameHeight = letterboxZoomState.value * zoomScale /
+                            fitToFillScale(videoAspect, viewAspect)
+                        val pictureHeight = frameHeight / letterboxZoom.coerceAtLeast(1f) * size.height
+                        val end = (0.5f + liftShiftState.value) * size.height + pictureHeight / 2f
+                        val start = end - pictureHeight * LIFT_FADE_FRACTION
+                        val brush = Brush.verticalGradient(
+                            colorStops = LIFT_FADE_STOPS,
+                            startY = start,
+                            endY = end
+                        )
+                        onDrawWithContent {
+                            drawContent()
+                            // Past its end the gradient stays black, which also hides the still backdrop.
+                            drawRect(
+                                brush = brush,
+                                topLeft = Offset(0f, start),
+                                size = Size(size.width, (size.height - start).coerceAtLeast(0f)),
+                                alpha = fade
+                            )
+                        }
+                    }
                     .graphicsLayer {
+                        translationY = liftShiftState.value * size.height
                         alpha = playerAlphaState.value
                         scaleX = zoomScale * letterboxZoomState.value
                         scaleY = zoomScale * letterboxZoomState.value
@@ -443,6 +504,14 @@ fun TrailerPlayer(
             )
         }
     }
+}
+
+/** Share of a moved up picture's height, from its lower end, over which it fades to black. */
+private const val LIFT_FADE_FRACTION = 0.25f
+private const val LIFT_FADE_STEPS = 12
+private val LIFT_FADE_STOPS = Array(LIFT_FADE_STEPS + 1) { step ->
+    val t = step / LIFT_FADE_STEPS.toFloat()
+    t to Color.Black.copy(alpha = t * t * (3f - 2f * t))
 }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)

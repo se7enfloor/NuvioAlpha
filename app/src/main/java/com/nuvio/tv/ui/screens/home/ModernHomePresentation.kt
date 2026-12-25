@@ -23,13 +23,18 @@ internal data class ModernHomePresentationInput(
     val upcomingItems: List<ContinueWatchingItem>,
     val useLandscapePosters: Boolean,
     val rowStyles: Map<String, com.nuvio.tv.domain.model.HomeRowStyle> = emptyMap(),
+    /** The look being tried on one row, under the same keys as [rowStyles]. */
+    val preview: com.nuvio.tv.core.layout.RowStylePreview.Look? = null,
     val showCatalogTypeSuffix: Boolean,
     val showFullReleaseDate: Boolean,
     val showImdbRatings: Boolean,
     val detailImdbRatingsVisibility: com.nuvio.tv.domain.model.DetailImdbRatingsVisibility =
         com.nuvio.tv.domain.model.DetailImdbRatingsVisibility.SHOW_ALL,
     val localeTag: String
-)
+) {
+    fun styleOf(rowKey: String): com.nuvio.tv.domain.model.HomeRowStyle? =
+        if (preview?.rowKey == rowKey) preview.style else rowStyles[rowKey]
+}
 
 internal fun buildModernHomePresentation(
     input: ModernHomePresentationInput,
@@ -143,7 +148,7 @@ internal fun buildModernHomePresentation(
                     renderedCatalogRows++
                     val rowKey = catalogRowKey(row)
                     activeCatalogKeys += rowKey
-                    val rowStyle = input.rowStyles[rowKey]
+                    val rowStyle = input.styleOf(rowKey)
                     val rowLandscape = rowStyle?.isLandscape ?: input.useLandscapePosters
                     val rowDecoration = rowStyle?.decoration ?: autoCatalogRowDecoration(row.catalogName)
                     val rowRankFormat = rowStyle?.rankFormat ?: com.nuvio.tv.domain.model.RankFormat.CLASSIC
@@ -155,6 +160,7 @@ internal fun buildModernHomePresentation(
                             cached.useLandscapePosters == rowLandscape &&
                             cached.decoration == rowDecoration &&
                             cached.mappedRow.rankFormat == rowRankFormat &&
+                            cached.mappedRow.styled == (rowStyle != null) &&
                             cached.showCatalogTypeSuffix == input.showCatalogTypeSuffix &&
                             cached.showImdbRatings == input.showImdbRatings &&
                             cached.localeTag == currentLocaleTag
@@ -187,6 +193,7 @@ internal fun buildModernHomePresentation(
                             useLandscapePosters = rowLandscape,
                             decoration = rowDecoration,
                             rankFormat = rowRankFormat,
+                            styled = rowStyle != null,
                             showAllCard = row.items.size >= MODERN_ROW_ITEM_LIMIT &&
                                 (row.items.size > MODERN_ROW_ITEM_LIMIT || row.hasMore),
                             // Timeline rows run by release date, oldest first; titles with no
@@ -260,7 +267,7 @@ internal fun buildModernHomePresentation(
                     val cached = cache.collectionRows[rowKey]
                     // "Satır stili" works on collection rows too: the folders take the chosen
                     // shape and the row its decoration (ranking, strip, timeline).
-                    val collectionStyle = input.rowStyles[rowKey]
+                    val collectionStyle = input.styleOf(rowKey)
                     val canReuseMappedRow =
                         cached != null &&
                             cached.source == collection &&
@@ -281,6 +288,7 @@ internal fun buildModernHomePresentation(
                             globalRowIndex = index,
                             decoration = collectionStyle?.decoration ?: com.nuvio.tv.domain.model.HomeRowDecoration.NONE,
                             rankFormat = collectionStyle?.rankFormat ?: com.nuvio.tv.domain.model.RankFormat.CLASSIC,
+                            styled = collectionStyle != null,
                             items = collection.folders.map { folder ->
                                 val occurrence = occurrenceCounts.getOrDefault(folder.id, 0)
                                 occurrenceCounts[folder.id] = occurrence + 1
@@ -366,6 +374,12 @@ internal fun buildModernHomePresentation(
         cache.catalogRows.keys.retainAll(activeCatalogKeys)
         cache.catalogItemCache.keys.retainAll(activeCatalogKeys)
         cache.collectionRows.keys.retainAll(activeCollectionKeys)
+    }.let { built ->
+        val preview = input.preview ?: return@let built
+        // After the caches, so that they never hold a row that is only being tried.
+        built.map { row ->
+            if (row.key == preview.rowKey) row.copy(previewSize = preview.size, previewSelector = preview.selector) else row
+        }
     }
 
     val lookups = buildCarouselRowLookups(rows)

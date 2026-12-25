@@ -59,7 +59,12 @@ class AndroidSimklAuthStorage @Inject constructor(
     override fun authorization(): SimklAuthorization? {
         val current = activeCredentials
         val token = current.accessToken?.takeIf(String::isNotBlank) ?: return null
-        return SimklAuthorization(scope = current.scope(), accessToken = token)
+        return SimklAuthorization(
+            scope = current.scope(),
+            accessToken = token,
+            refreshToken = current.refreshToken,
+            expiresAtEpochMs = current.expiresAtEpochMs
+        )
     }
 
     override fun savePinSession(session: SimklPinSession, scope: SimklAuthScope): Boolean =
@@ -76,15 +81,64 @@ class AndroidSimklAuthStorage @Inject constructor(
             publish(metadata = metadata, error = error)
         }
 
-    override fun completePinAuthorization(token: String, scope: SimklAuthScope): Boolean {
-        val normalized = token.trim().takeIf(String::isNotBlank) ?: return false
+    override fun completePinAuthorization(token: String, scope: SimklAuthScope): Boolean =
+        saveGrant(SimklTokenGrant(token), scope)
+
+    override fun saveGrant(grant: SimklTokenGrant, scope: SimklAuthScope): Boolean {
+        val token = grant.accessToken.trim().takeIf(String::isNotBlank) ?: return false
         return mutate(scope) { current ->
-            val metadata = metadata().copy(pinSession = null)
-            activeCredentials = current.copy(accessToken = normalized)
-            saveEncrypted(TOKEN_KEY, normalized, current.profileId)
-            saveMetadata(metadata, current.profileId)
-            publish(metadata = metadata)
+            storeCredentials(
+                current.copy(
+                    accessToken = token,
+                    refreshToken = grant.refreshToken,
+                    expiresAtEpochMs = grant.expiresAtEpochMs,
+                    grantScope = grant.scope
+                )
+            ) { it.copy(pinSession = null) }
         }
+    }
+
+    override fun replaceGrant(previous: SimklAuthorization, grant: SimklTokenGrant): Boolean =
+        synchronized(stateLock) {
+            val current = activeCredentials
+            if (current.scope() != previous.scope || current.accessToken != previous.accessToken) {
+                return@synchronized false
+            }
+            storeCredentials(
+                current.copy(
+                    accessToken = grant.accessToken,
+                    refreshToken = grant.refreshToken ?: current.refreshToken,
+                    expiresAtEpochMs = grant.expiresAtEpochMs,
+                    grantScope = grant.scope ?: current.grantScope
+                )
+            )
+            true
+        }
+
+    override fun markReadOnly(authorization: SimklAuthorization): Boolean = synchronized(stateLock) {
+        val current = activeCredentials
+        if (current.scope() != authorization.scope || current.accessToken != authorization.accessToken) {
+            return@synchronized false
+        }
+        if (current.grantScope != SIMKL_READ_SCOPE) {
+            activeCredentials = current.copy(grantScope = SIMKL_READ_SCOPE)
+            val metadata = metadata()
+            saveMetadata(metadata, current.profileId)
+            publish(metadata = metadata, error = _state.value.error)
+        }
+        true
+    }
+
+    private fun storeCredentials(
+        credentials: ActiveCredentials,
+        change: (SimklStoredAuthMetadata) -> SimklStoredAuthMetadata = { it }
+    ) {
+        activeCredentials = credentials
+        saveEncrypted(TOKEN_KEY, credentials.accessToken, credentials.profileId)
+        saveEncrypted(REFRESH_TOKEN_KEY, credentials.refreshToken, credentials.profileId)
+        val metadata = change(metadata())
+        saveMetadata(metadata, credentials.profileId)
+        publish(metadata = metadata)
     }
 
     override fun saveIdentity(
@@ -125,8 +179,9 @@ class AndroidSimklAuthStorage @Inject constructor(
         if (expectedAccessToken != null && current.accessToken != expectedAccessToken) {
             return@synchronized false
         }
-        activeCredentials = current.copy(generation = current.generation + 1L, accessToken = null)
+        activeCredentials = current.signedOut()
         saveEncrypted(TOKEN_KEY, null, current.profileId)
+        saveEncrypted(REFRESH_TOKEN_KEY, null, current.profileId)
         val metadata = SimklStoredAuthMetadata()
         saveMetadata(metadata, current.profileId)
         publish(metadata = metadata, error = error)
@@ -137,11 +192,12 @@ class AndroidSimklAuthStorage @Inject constructor(
         preferences.edit()
             .remove(profileKey(METADATA_KEY, profileId))
             .remove(profileKey(TOKEN_KEY, profileId))
+            .remove(profileKey(REFRESH_TOKEN_KEY, profileId))
             .apply()
         synchronized(stateLock) {
             val current = activeCredentials
             if (profileId == current.profileId) {
-                activeCredentials = current.copy(generation = current.generation + 1L, accessToken = null)
+                activeCredentials = current.signedOut()
                 publish(metadata = SimklStoredAuthMetadata())
             }
         }
@@ -151,7 +207,7 @@ class AndroidSimklAuthStorage @Inject constructor(
         preferences.edit().clear().apply()
         synchronized(stateLock) {
             val current = activeCredentials
-            activeCredentials = current.copy(generation = current.generation + 1L, accessToken = null)
+            activeCredentials = current.signedOut()
             publish(metadata = SimklStoredAuthMetadata())
         }
     }
@@ -161,6 +217,7 @@ class AndroidSimklAuthStorage @Inject constructor(
             ?.let { runCatching { json.decodeFromString<SimklStoredAuthMetadata>(it) }.getOrNull() }
             ?: SimklStoredAuthMetadata()
         val accessToken = loadEncrypted(TOKEN_KEY, profileId)
+        val refreshToken = loadEncrypted(REFRESH_TOKEN_KEY, profileId)
         synchronized(stateLock) {
             val current = activeCredentials
             val generation = if (profileId == current.profileId) {
@@ -168,7 +225,14 @@ class AndroidSimklAuthStorage @Inject constructor(
             } else {
                 current.generation + 1L
             }
-            activeCredentials = ActiveCredentials(profileId, generation, accessToken)
+            activeCredentials = ActiveCredentials(
+                profileId = profileId,
+                generation = generation,
+                accessToken = accessToken,
+                refreshToken = refreshToken,
+                expiresAtEpochMs = metadata.tokenExpiresAtEpochMs,
+                grantScope = metadata.grantScope
+            )
             publish(metadata = metadata)
         }
     }
@@ -179,7 +243,9 @@ class AndroidSimklAuthStorage @Inject constructor(
         accountType = _state.value.accountType,
         hasFetchedUserSettings = _state.value.hasFetchedUserSettings,
         settingsActivityWatermark = _state.value.settingsActivityWatermark,
-        pinSession = _state.value.pinSession
+        pinSession = _state.value.pinSession,
+        grantScope = activeCredentials.grantScope,
+        tokenExpiresAtEpochMs = activeCredentials.expiresAtEpochMs
     )
 
     private fun publish(
@@ -194,7 +260,8 @@ class AndroidSimklAuthStorage @Inject constructor(
             hasFetchedUserSettings = metadata.hasFetchedUserSettings,
             settingsActivityWatermark = metadata.settingsActivityWatermark,
             pinSession = metadata.pinSession,
-            error = error
+            error = error,
+            needsReconnect = isSimklGrantReadOnly(activeCredentials.accessToken, activeCredentials.grantScope)
         )
     }
 
@@ -273,15 +340,21 @@ class AndroidSimklAuthStorage @Inject constructor(
     private data class ActiveCredentials(
         val profileId: Int,
         val generation: Long,
-        val accessToken: String?
+        val accessToken: String?,
+        val refreshToken: String? = null,
+        val expiresAtEpochMs: Long? = null,
+        val grantScope: String? = null
     ) {
         fun scope() = SimklAuthScope(profileId = profileId, generation = generation)
+
+        fun signedOut() = ActiveCredentials(profileId, generation + 1L, accessToken = null)
     }
 
     private companion object {
         const val PREFERENCES_NAME = "nuvio_simkl_auth"
         const val METADATA_KEY = "metadata"
         const val TOKEN_KEY = "access_token"
+        const val REFRESH_TOKEN_KEY = "refresh_token"
         const val KEYSTORE_PROVIDER = "AndroidKeyStore"
         const val KEY_ALIAS = "com.nuvio.tv.simkl.credentials.v1"
         const val TRANSFORMATION = "AES/GCM/NoPadding"

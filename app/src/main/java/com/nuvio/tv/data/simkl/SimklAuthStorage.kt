@@ -9,7 +9,9 @@ data class SimklAuthScope(
 
 data class SimklAuthorization(
     val scope: SimklAuthScope,
-    val accessToken: String
+    val accessToken: String,
+    val refreshToken: String? = null,
+    val expiresAtEpochMs: Long? = null
 )
 
 interface SimklAuthStorage {
@@ -25,6 +27,16 @@ interface SimklAuthStorage {
         scope: SimklAuthScope = currentScope()
     ): Boolean
     fun completePinAuthorization(token: String, scope: SimklAuthScope): Boolean
+
+    /** A new sign-in's tokens. */
+    fun saveGrant(grant: SimklTokenGrant, scope: SimklAuthScope): Boolean =
+        completePinAuthorization(grant.accessToken, scope)
+
+    /** The renewed tokens of the sign-in that used [previous]; what they leave out stays as it was. */
+    fun replaceGrant(previous: SimklAuthorization, grant: SimklTokenGrant): Boolean = false
+
+    /** Simkl refused a write from [authorization]: its sign-in may only read. */
+    fun markReadOnly(authorization: SimklAuthorization): Boolean = false
     fun saveIdentity(
         username: String?,
         accountId: Long?,

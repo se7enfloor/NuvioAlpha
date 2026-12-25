@@ -21,8 +21,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
-import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,11 +61,13 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -154,12 +157,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import com.nuvio.tv.ui.util.recompositionHighlighter
 import com.nuvio.tv.ui.util.StableRef
 import com.nuvio.tv.ui.util.asStable
 import com.nuvio.tv.ui.util.contentTextDirection
 import com.nuvio.tv.ui.util.rememberLongPressKeyTracker
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.debounce
 
@@ -578,7 +583,7 @@ internal fun ModernRowSection(
     rowTitleBottom: Dp,
     defaultBringIntoViewSpec: BringIntoViewSpec,
     focusStateCatalogRowScrollIndex: Int,
-    focusStateCatalogRowScrollAnchor: String?,
+    focusStateCatalogRowScrollAnchor: RowScrollAnchor?,
     focusedItemByRow: StableRef<MutableMap<String, Int>>,
     rowListStates: StableRef<MutableMap<String, LazyListState>>,
     loadMoreRequestedTotals: StableRef<MutableMap<String, Int>>,
@@ -602,6 +607,8 @@ internal fun ModernRowSection(
     portraitCatalogCardHeight: Dp,
     /** Large portrait timeline: the line and the years sit closer to the cards. */
     compactTimeline: Boolean = false,
+    /** The focus frame stays at the row's start and the cards slide into it. */
+    pinnedFrame: Boolean = false,
     landscapeCatalogCardWidth: Dp,
     landscapeCatalogCardHeight: Dp,
     continueWatchingCardWidth: Dp,
@@ -777,12 +784,13 @@ internal fun ModernRowSection(
 
         val rowListState = rowListStates.getOrPut(row.key) {
             // Resolved when the row is built, so a refresh that already moved the card is seen.
-            val restoredIndex = focusStateCatalogRowScrollAnchor
-                ?.let { anchor -> row.items.list.indexOfFirst { it.key == anchor } }
+            val anchorIndex = focusStateCatalogRowScrollAnchor
+                ?.let { anchor -> row.items.list.indexOfFirst { it.key == anchor.itemKey } }
                 ?.takeIf { it >= 0 }
-                ?: focusStateCatalogRowScrollIndex
             LazyListState(
-                firstVisibleItemIndex = restoredIndex,
+                firstVisibleItemIndex = anchorIndex ?: focusStateCatalogRowScrollIndex,
+                // Without it the row came back with that card whole and another one cut at the end.
+                firstVisibleItemScrollOffset = if (anchorIndex != null) focusStateCatalogRowScrollAnchor.offset else 0,
                 prefetchStrategy = LazyListPrefetchStrategy(nestedPrefetchItemCount = NESTED_PREFETCH_COUNT)
             )
         }
@@ -831,6 +839,10 @@ internal fun ModernRowSection(
             if (pendingRowFocusKey.value != row.key) return@LaunchedEffect
             val targetIndex = (pendingRowFocusIndex.value ?: 0)
                 .coerceIn(0, (row.items.list.size - 1).coerceAtLeast(0))
+            withFrameNanos { } // the row is measured at the place it was restored to by now
+            // Already on screen: focus brings it in by as little as it needs, which is nothing when the
+            // row came back to where it was left. Scrolling here put the card at the row's start.
+            if (rowListState.layoutInfo.visibleItemsInfo.any { it.index == targetIndex }) return@LaunchedEffect
             if (!rowListState.isScrollInProgress) {
                 runCatching { rowListState.scrollToItem(targetIndex) }
             }
@@ -1025,10 +1037,6 @@ internal fun ModernRowSection(
             }
         }
         val edgeMarginPx = with(density) { 15.dp.toPx() }
-        // Spotlight and expanding-poster rows: the focus frame stays at the row's start and the
-        // cards slide into it.
-        val pinnedFrame = row.decoration == HomeRowDecoration.SPOTLIGHT ||
-            row.decoration == HomeRowDecoration.EXPAND
         // The card the frame is around ("Show all" included), or -1 while the row has no focus.
         val pinnedFrameIndex = remember(row.key) { mutableIntStateOf(-1) }
         val windowWidthPx = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
@@ -1044,25 +1052,69 @@ internal fun ModernRowSection(
         val rankSpacing = NuvioTheme.spacing.md
         val rankCardHeight = if (useLandscapePosters) landscapeCatalogCardHeight else portraitCatalogCardHeight
         val rankContext = LocalContext.current
-        val rankNumbers = remember(row.decoration, row.rankFormat, useLandscapePosters, rankCardHeight, rankSpacing, density) {
+        val rankNumbers = remember(row.decoration, row.rankFormat, useLandscapePosters, rankCardHeight, rankSpacing, density, pinnedFrame) {
             if (row.decoration == HomeRowDecoration.RANK &&
                 (row.rankFormat == RankFormat.WIDE || row.rankFormat == RankFormat.OUTLINE)
             ) {
-                RankNumbers(rankContext, row.rankFormat, useLandscapePosters, rankCardHeight, rankSpacing, density)
+                RankNumbers(rankContext, row.rankFormat, useLandscapePosters, rankCardHeight, rankSpacing, density, pinnedFrame)
             } else {
                 null
             }
         }
+        // Under a pinned frame every number gets the same room, so the frame never moves.
+        val classicRankSlot = if (pinnedFrame && row.decoration == HomeRowDecoration.RANK &&
+            row.rankFormat == RankFormat.CLASSIC
+        ) {
+            rememberClassicRankSlot(rankCardHeight)
+        } else {
+            null
+        }
+        val rankSlotPx = if (pinnedFrame) rankNumbers?.slot ?: classicRankSlot?.widthPx ?: 0 else 0
+        val numberedCards = if (rankSlotPx > 0) minOf(rowItemCount, MODERN_RANK_LIMIT) else 0
+        // An expanding-poster row of titles, and how wide its cards are while they are posters.
+        val isExpandRow = row.decoration == HomeRowDecoration.EXPAND &&
+            row.items.list.firstOrNull()?.payload is ModernPayload.Catalog
+        val expandPosterWidthPx = with(density) {
+            (row.items.list.firstOrNull()?.catalogCardMetrics(
+                useLandscapePosters = useLandscapePosters,
+                portraitCardWidth = portraitCatalogCardWidth,
+                portraitCardHeight = portraitCatalogCardHeight,
+                landscapeCardWidth = landscapeCatalogCardWidth,
+                landscapeCardHeight = landscapeCatalogCardHeight
+            )?.width ?: portraitCatalogCardWidth).roundToPx()
+        }
+        val quickRows by com.nuvio.tv.ui.theme.UiEffects.quickRows.collectAsState()
+        // Expanding-poster rows: the card that is wide follows the focus through a short shade, so the
+        // change of width is never seen. Focus and frame do not wait for it.
+        val wideIndex = remember(row.key, isExpandRow) { mutableIntStateOf(timelineLeadIndex.intValue) }
+        val shade = remember(row.key) { androidx.compose.animation.core.Animatable(0f) }
+        val shadedIndexes = remember(row.key) { mutableStateOf(emptySet<Int>()) }
+        val shadeColors = NuvioTheme.colors
+        val rowScrollContext = LocalContext.current
         val horizontalBringIntoViewSpec = remember(
-            rankNumbers,
+            quickRows, wideIndex, shade, rowScrollContext,
+            rankNumbers, isExpandRow, rowListState, rowItemCount, expandPosterWidthPx,
             density, rowStartPadding, isRtl, effectiveExpandEnabled, pinnedFrame,
-            expandedCardWidthPx, edgeMarginPx
+            expandedCardWidthPx, edgeMarginPx, rankSlotPx
         ) {
             val parentStartOffsetPx = with(density) { rowStartPadding.roundToPx() }
             @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
             object : BringIntoViewSpec {
                 // Every row slides the same way as in Nuvio Legacy.
-                override val scrollAnimationSpec: AnimationSpec<Float> = LEGACY_ROW_SCROLL_SPRING
+                override val scrollAnimationSpec: AnimationSpec<Float> =
+                    if (isExpandRow) {
+                        steadyRowScrollSpring(rowScrollContext, quickRows) {
+                            // With a key held down the row glides on.
+                            !sidewaysKeyHeld.value && !com.nuvio.tv.ui.theme.UiEffects.lightMode.value &&
+                                pinnedFrameIndex.intValue >= 0 &&
+                                timelineLeadIndex.intValue != wideIndex.intValue &&
+                                shade.value < EXPAND_ROW_SHADE * EXPAND_ROW_HOLD_UNTIL
+                        }
+                    } else if (quickRows) {
+                        steadyRowScrollSpring(rowScrollContext, quick = true)
+                    } else {
+                        LEGACY_ROW_SCROLL_SPRING
+                    }
 
                 override fun calculateScrollDistance(
                     offset: Float,
@@ -1070,9 +1122,24 @@ internal fun ModernRowSection(
                     containerSize: Float
                 ): Float {
                     val childSize = abs(size)
+                    // A wide card before the focused one is about to become a poster again: aim at
+                    // the place the focused card will have then.
+                    val narrowing = if (isExpandRow && pinnedFrameIndex.intValue < rowItemCount) {
+                        Snapshot.withoutReadObservation { rowListState.layoutInfo }.visibleItemsInfo.sumOf { card ->
+                            if (card.index < pinnedFrameIndex.intValue && card.size > expandPosterWidthPx + 1) {
+                                card.size - expandPosterWidthPx
+                            } else {
+                                0
+                            }
+                        }.toFloat()
+                    } else {
+                        0f
+                    }
                     // A wide or outline number comes on screen with its card.
                     val focusedIndex = pinnedFrameIndex.intValue
-                    val numberRoom = if (rankNumbers != null && focusedIndex in 0 until minOf(rowItemCount, MODERN_RANK_LIMIT)) {
+                    val numberRoom = if (pinnedFrame) {
+                        rankSlotPx.toFloat()
+                    } else if (rankNumbers != null && focusedIndex in 0 until minOf(rowItemCount, MODERN_RANK_LIMIT)) {
                         rankNumbers.placed(focusedIndex + 1).room
                     } else {
                         0f
@@ -1086,25 +1153,26 @@ internal fun ModernRowSection(
                             } else {
                                 initialTarget
                             }
-                        val distance = (offset + size + numberRoom) - targetForTrailingEdge
+                        val distance = (offset + size + numberRoom + narrowing) - targetForTrailingEdge
                         return if (abs(distance) < 1f) 0f else distance
                     }
                     // Legacy (alvoScrollFil): the row stays still while the selector walks
                     // across it, and scrolls only by as much as the focused card needs to fit,
                     // never further than putting it at the row's start.
                     val start = parentStartOffsetPx.toFloat()
+                    val from = offset - narrowing
                     if (pinnedFrame) {
-                        val toFrame = offset - start
+                        val toFrame = from - numberRoom - start
                         return if (abs(toFrame) < 1f) 0f else toFrame
                     }
                     val width = when {
                         effectiveExpandEnabled -> maxOf(childSize, expandedCardWidthPx)
                         else -> childSize
                     }
-                    val end = offset + width + edgeMarginPx
+                    val end = from + width + edgeMarginPx
                     val distance = when {
-                        offset - numberRoom < start -> offset - numberRoom - start
-                        end > containerSize -> minOf(end - containerSize, offset - numberRoom - start)
+                        from - numberRoom < start -> from - numberRoom - start
+                        end > containerSize -> minOf(end - containerSize, from - numberRoom - start)
                         else -> 0f
                     }
                     return if (abs(distance) < 1f) 0f else distance
@@ -1114,6 +1182,131 @@ internal fun ModernRowSection(
 
         // Kept for the expansion lambda below; the extra expansion scroll is gone (see above).
         val isExpansionScrollActive = false
+
+        // A style or size picked while the row has focus moves no focus, so nothing else would scroll
+        // the row to its new place: it stayed under the hero, or with its title off the screen.
+        val rowPlace = remember(row.key) { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+        val rowShape = listOf(
+            row.decoration, row.rankFormat, useLandscapePosters, compactTimeline,
+            portraitCatalogCardHeight, landscapeCatalogCardHeight, pinnedFrame
+        )
+        val placedShape = remember(row.key) { arrayOf(rowShape) }
+        val demoKey = LocalRowSizeKeyPrefix.current + rowKey
+        // Where the row stood when its style menu opened. A look being tried moves the row; without
+        // this, leaving the menu without OK left another card at the row's start.
+        val placeBeforeMenu = remember(row.key) { arrayOf<RowPlaceBeforeMenu?>(null) }
+        val currentShape = rememberUpdatedState(rowShape)
+        LaunchedEffect(demoKey) {
+            com.nuvio.tv.core.layout.RowStylePreview.menu.collectLatest { menu ->
+                if (menu?.rowKey == demoKey) {
+                    placeBeforeMenu[0] = if (menu.picked) null else RowPlaceBeforeMenu(
+                        shape = currentShape.value,
+                        itemKey = currentRowState.value.items.list.getOrNull(rowListState.firstVisibleItemIndex)?.key,
+                        index = rowListState.firstVisibleItemIndex,
+                        offset = rowListState.firstVisibleItemScrollOffset
+                    )
+                    return@collectLatest
+                }
+                val place = placeBeforeMenu[0] ?: return@collectLatest
+                // Still in the look that was tried: the effect below returns the row with its old one.
+                if (currentShape.value != place.shape) return@collectLatest
+                placeBeforeMenu[0] = null
+                withFrameNanos { } // focus is back on the card by now
+                rowListState.returnTo(place, currentRowState.value, rowScrollSpring(quickRows))
+            }
+        }
+        LaunchedEffect(row.key, rowShape) {
+            if (placedShape[0] == rowShape) return@LaunchedEffect
+            placedShape[0] = rowShape
+            if (!isActiveRow()) return@LaunchedEffect
+            // A timeline puts the titles in another order: the frame and the counter go with the
+            // card that has focus, whose new place the page has already noted.
+            val movedTo = focusedItemByRow[rowKey]
+            if (movedTo != null && pinnedFrameIndex.intValue in 0 until rowItemCount) {
+                pinnedFrameIndex.intValue = movedTo
+                rowCounterIndex.intValue = movedTo
+                timelineLeadIndex.intValue = movedTo
+            }
+            withFrameNanos { } // the new cards are measured by now
+            // Up or down as when focus arrives: by the page's own rule, from the cards' top edge.
+            launch { rowPlace.bringIntoView() }
+            val before = placeBeforeMenu[0]
+            if (before != null && before.shape == rowShape) {
+                // Kept while the menu is open: another look may be tried.
+                if (com.nuvio.tv.core.layout.RowStylePreview.menu.value?.rowKey != demoKey) placeBeforeMenu[0] = null
+                rowListState.returnTo(before, currentRowState.value, rowScrollSpring(quickRows))
+                return@LaunchedEffect
+            }
+            // Sideways: into the pinned frame, or just far enough for the focused card to fit.
+            val index = pinnedFrameIndex.intValue.takeIf { it >= 0 } ?: focusedItemByRow[rowKey] ?: 0
+            val layout = rowListState.layoutInfo
+            val card = layout.visibleItemsInfo.firstOrNull { it.index == index }
+            // A card without a number still leaves the numbers' room before the frame.
+            val lead = if (index < numberedCards) 0 else rankSlotPx
+            if (card == null) {
+                rowListState.scrollToItem(index, -lead)
+            } else {
+                val width = if (effectiveExpandEnabled) maxOf(card.size.toFloat(), expandedCardWidthPx) else card.size.toFloat()
+                val overflow = card.offset + width + edgeMarginPx - layout.viewportEndOffset
+                val distance = when {
+                    pinnedFrame || card.offset < 0 -> (card.offset - lead).toFloat()
+                    overflow > 0f -> minOf(overflow, card.offset.toFloat())
+                    else -> 0f
+                }
+                if (abs(distance) >= 1f) rowListState.animateScrollBy(distance, rowScrollSpring(quickRows))
+            }
+        }
+
+        // The row style menu is on the selector: focus steps to the next card and back, which is the
+        // only time the two selectors look different.
+        val demoHome = remember(row.key) { intArrayOf(-1) }
+        LaunchedEffect(demoKey, pinnedFrame) {
+            com.nuvio.tv.core.layout.RowStylePreview.demo.collectLatest { demo ->
+                if (demo?.rowKey != demoKey ||
+                    (demo.selector == com.nuvio.tv.core.layout.RowSelector.PINNED) != pinnedFrame
+                ) return@collectLatest
+                delay(ROW_SELECTOR_DEMO_DELAY_MS)
+                // A demo cut short may not have come back yet.
+                val home = demoHome[0].takeIf { it >= 0 }
+                    ?: pinnedFrameIndex.intValue.takeIf { it >= 0 }
+                    ?: focusedItemByRow[rowKey]
+                    ?: 0
+                val away = if (home + 1 < rowItemCount) home + 1 else home - 1
+                if (home !in 0 until rowItemCount || away < 0) return@collectLatest
+                demoHome[0] = home
+                try {
+                    runCatching { itemFocusRequesters[away]?.requestFocus() }
+                    delay(ROW_SELECTOR_DEMO_HOLD_MS)
+                } finally {
+                    runCatching { itemFocusRequesters[home]?.requestFocus() }
+                    demoHome[0] = -1
+                }
+            }
+        }
+
+        if (isExpandRow) {
+            LaunchedEffect(wideIndex) {
+                var wideKey = currentRowState.value.items.list.getOrNull(wideIndex.intValue)?.key
+                snapshotFlow { timelineLeadIndex.intValue }.collectLatest { lead ->
+                    val leadKey = currentRowState.value.items.list.getOrNull(lead)?.key
+                    if (lead != wideIndex.intValue) {
+                        // Nothing to hide when the row was left, or when a refresh moved the same card.
+                        val inPlace = pinnedFrameIndex.intValue < 0 || leadKey == wideKey ||
+                            com.nuvio.tv.ui.theme.UiEffects.lightMode.value
+                        if (!inPlace) {
+                            shadedIndexes.value = shadedIndexes.value + wideIndex.intValue + lead
+                            // A key pressed again on the way down does not start the shade over.
+                            val left = (1f - shade.value / EXPAND_ROW_SHADE).coerceAtLeast(0f)
+                            shade.animateTo(EXPAND_ROW_SHADE, tween((EXPAND_ROW_SHADE_IN_MS * left).toInt()))
+                        }
+                        wideIndex.intValue = lead
+                    }
+                    wideKey = leadKey
+                    if (shade.value > 0f) shade.animateTo(0f, tween(EXPAND_ROW_SHADE_OUT_MS))
+                    shadedIndexes.value = emptySet()
+                }
+            }
+        }
 
         val rowResetScope = rememberCoroutineScope()
         val leavingRowVertically = remember(row.key) { booleanArrayOf(false) }
@@ -1142,6 +1335,7 @@ internal fun ModernRowSection(
                 state = rowListState,
                 modifier = Modifier
                     .recompositionHighlighter()
+                    .bringIntoViewRequester(rowPlace)
                     .focusRequester(rowFocusRequester)
                     // Leaving a row up or down sends it back to its first card, so every row is
                     // entered at its start (and the row being entered needs no sideways scroll
@@ -1183,7 +1377,9 @@ internal fun ModernRowSection(
                     }
                     .focusGroup(),
                 contentPadding = PaddingValues(start = rowStartPadding, end = rowEndPadding),
-                horizontalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
+                horizontalArrangement = Arrangement.spacedBy(
+                    if (row.decoration == HomeRowDecoration.EXPAND) EXPAND_ROW_CARD_SPACING else NuvioTheme.spacing.md
+                )
             ) {
                 itemsIndexed(
                     items = row.items.list,
@@ -1298,10 +1494,9 @@ internal fun ModernRowSection(
                             val rankedCardHeight = if (useLandscapePosters) landscapeCatalogCardHeight else portraitCatalogCardHeight
                             val rowPortraitWidth = portraitCatalogCardWidth
                             val rowPortraitHeight = portraitCatalogCardHeight
-                            val isExpandRow = row.decoration == HomeRowDecoration.EXPAND
-                            val isRowLead = isExpandRow && remember(index, timelineLeadIndex, rowItemCount) {
+                            val isRowLead = isExpandRow && remember(index, wideIndex, rowItemCount) {
                                 // A refresh can leave fewer cards than the lead's old place.
-                                derivedStateOf { timelineLeadIndex.intValue.coerceAtMost(rowItemCount - 1) == index }
+                                derivedStateOf { wideIndex.intValue.coerceAtMost(rowItemCount - 1) == index }
                             }.value
                             val catalogCard: @Composable () -> Unit = { ModernCatalogRowItem(
                                 item = item,
@@ -1344,11 +1539,25 @@ internal fun ModernRowSection(
                                 enrichedCardArtStore = enrichedCardArtStore,
                                 modifier = if (placeholderFocusBlock) {
                                     Modifier.focusProperties { canFocus = false }
+                                } else if (isExpandRow) {
+                                    // A layer of its own: only this card is drawn again while it changes.
+                                    Modifier.graphicsLayer().drawWithContent {
+                                        drawContent()
+                                        val alpha = if (index in shadedIndexes.value) shade.value else 0f
+                                        if (alpha > 0f) {
+                                            drawRoundRect(
+                                                color = androidx.compose.ui.graphics.lerp(shadeColors.Background, shadeColors.Secondary, EXPAND_ROW_SHADE_TINT),
+                                                size = androidx.compose.ui.geometry.Size(size.width, minOf(size.height, rowPortraitHeight.toPx())),
+                                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(posterCardCornerRadius.toPx()),
+                                                alpha = alpha
+                                            )
+                                        }
+                                    }
                                 } else {
                                     Modifier
                                 },
                                 stripCaption = showsCaption,
-                                delayTrailerStart = isExpandRow,
+                                delayTrailerStart = row.decoration == HomeRowDecoration.EXPAND,
                                 isRowLead = isRowLead,
                                 onPreloadLead = onPreloadAdjacentItem,
                                 captionFacts = row.decoration == HomeRowDecoration.SPOTLIGHT,
@@ -1368,6 +1577,7 @@ internal fun ModernRowSection(
                                     rank = index + 1,
                                     cardHeight = rankedCardHeight,
                                     itemSpacing = NuvioTheme.spacing.md,
+                                    slot = classicRankSlot,
                                     card = catalogCard
                                 )
                                 row.decoration == HomeRowDecoration.TIMELINE -> ModernTimelineCard(
@@ -1433,6 +1643,7 @@ internal fun ModernRowSection(
                 }
             }
             if (pinnedFrame) {
+                val frameScale = if (row.decoration == HomeRowDecoration.STRIP) MODERN_STRIP_SCALE else 1f
                 ModernPinnedRowFrame(
                     focusedIndex = pinnedFrameIndex,
                     listState = rowListState,
@@ -1442,10 +1653,15 @@ internal fun ModernRowSection(
                         useLandscapePosters = useLandscapePosters,
                         portraitCardWidth = portraitCatalogCardWidth,
                         portraitCardHeight = portraitCatalogCardHeight,
-                        landscapeCardWidth = landscapeCatalogCardWidth,
-                        landscapeCardHeight = landscapeCatalogCardHeight
+                        landscapeCardWidth = landscapeCatalogCardWidth * frameScale,
+                        landscapeCardHeight = landscapeCatalogCardHeight * frameScale
                     )?.height ?: portraitCatalogCardHeight,
                     cornerRadius = posterCardCornerRadius,
+                    numberSlotPx = rankSlotPx,
+                    numberedCards = numberedCards,
+                    // The frame does not wait for the card under it to widen.
+                    wideCards = if (isExpandRow) rowItemCount else 0,
+                    gap = if (row.decoration == HomeRowDecoration.EXPAND) EXPAND_ROW_FRAME_GAP else null,
                     modifier = Modifier.matchParentSize()
                 )
             }
@@ -1606,7 +1822,20 @@ private fun ModernCarouselCard(
     } else {
         item.imageUrl ?: item.heroPreview.poster ?: item.heroPreview.backdrop
     }
+    // Spotlight cards: art chosen and cut for their upright shape; null until it is worked out.
+    val spotlightMeta = item.metaPreview?.takeIf {
+        captionFacts && !isCollectionFolder && !item.imageUrl.isPlaceholder() && !baseImageUrl.isNullOrBlank()
+    }
+    val spotlightArt = if (spotlightMeta != null && baseImageUrl != null) {
+        com.nuvio.tv.core.artwork.rememberSpotlightArt(spotlightMeta, baseImageUrl)
+    } else {
+        null
+    }
+    val imageAlignment = remember(spotlightArt) {
+        BiasAlignment(spotlightArt?.biasX ?: 0f, spotlightArt?.biasY ?: 0f)
+    }
     val imageUrl = when {
+        spotlightMeta != null -> spotlightArt?.url
         payload == null -> baseImageUrl
         !payload.focusGifEnabled -> baseImageUrl
         else -> baseImageUrl
@@ -1739,7 +1968,7 @@ private fun ModernCarouselCard(
 
     // Use the image model directly — Coil's memory cache handles repeated
     // requests efficiently without needing scroll-aware request swapping.
-    val hasImage = !imageUrl.isNullOrBlank()
+    val hasImage = !imageUrl.isNullOrBlank() || spotlightMeta != null
     val showExpandRowCaption = expandRowCaption && isBackdropExpanded
     val stripCaptionText = if (stripCaption || showExpandRowCaption) {
         item.metaPreview?.genres?.take(2)?.takeIf { it.isNotEmpty() }?.joinToString(" · ")
@@ -1961,6 +2190,7 @@ private fun ModernCarouselCard(
                     error = backgroundPainter,
                     fallback = backgroundPainter,
                     contentScale = imageContentScale,
+                    alignment = imageAlignment,
                     onSuccess = loadedCover?.let { cover ->
                         { success: AsyncImagePainter.State.Success -> cover.value = success.result.image }
                     },
@@ -2032,6 +2262,8 @@ private fun ModernCarouselCard(
             if (captionFacts && !isPlaceholderItem) {
                 com.nuvio.tv.ui.components.SpotlightShade(
                     imageUrl = imageUrl,
+                    biasX = imageAlignment.horizontalBias,
+                    biasY = imageAlignment.verticalBias,
                     revalidationKey = revalidationKey,
                     artHidden = shouldPlayTrailerInCard && trailerFirstFrameRendered,
                     fallback = MODERN_LANDSCAPE_LOGO_GRADIENT
@@ -2293,12 +2525,22 @@ private fun ModernPinnedRowFrame(
     startPadding: Dp,
     cardHeight: Dp,
     cornerRadius: Dp,
+    /** Ranking rows: the room before every card, filled by a number on the first [numberedCards]. */
+    numberSlotPx: Int = 0,
+    numberedCards: Int = 0,
+    /** Cards from the row's start that are framed at 16:9, whatever their width is at the moment. */
+    wideCards: Int = 0,
+    /** Free space between the card and a thinner line around it; null draws the line on the card's edge. */
+    gap: Dp? = null,
     modifier: Modifier = Modifier
 ) {
     val hasFocus by remember(focusedIndex) { derivedStateOf { focusedIndex.value >= 0 } }
     if (!hasFocus) return
     val accentFollowsFocus by com.nuvio.tv.ui.theme.PosterAccentController.enabled.collectAsState()
-    val border = com.nuvio.tv.ui.theme.accentFocusBorder(NuvioTheme.spacing.xxs, accentFollowsFocus)
+    val border = com.nuvio.tv.ui.theme.accentFocusBorder(
+        if (gap != null) EXPAND_ROW_FRAME_LINE else NuvioTheme.spacing.xxs,
+        accentFollowsFocus
+    )
     val hidden = LocalFastScrollActive.current
     // The card in focus can be off screen for a moment while a key is held.
     val lastWidth = remember(listState) { intArrayOf(0) }
@@ -2308,18 +2550,22 @@ private fun ModernPinnedRowFrame(
         modifier.drawBehind {
             val index = focusedIndex.value
             if (index < 0 || hidden.value) return@drawBehind
-            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.let { lastWidth[0] = it.size }
-            val width = lastWidth[0].toFloat()
+            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.let {
+                lastWidth[0] = it.size - if (index < numberedCards) numberSlotPx else 0
+            }
+            val width = if (index < wideCards) (cardHeight * (16f / 9f)).roundToPx().toFloat() else lastWidth[0].toFloat()
             if (width <= 0f) return@drawBehind
-            val start = startPadding.roundToPx().toFloat()
-            val radius = cornerRadius.toPx()
+            val start = (startPadding.roundToPx() + numberSlotPx).toFloat()
+            // From the card's edge to the middle of the line.
+            val outset = if (gap != null) gap.toPx() + border.width.toPx() / 2f else 0f
+            val radius = cornerRadius.toPx() + outset
             val left = if (layoutDirection == LayoutDirection.Rtl) size.width - start - width else start
             // Inset, so that the gradient spans the card and not the whole row.
             inset(
-                left = left,
-                top = 0f,
-                right = size.width - left - width,
-                bottom = size.height - cardHeight.roundToPx()
+                left = left - outset,
+                top = -outset,
+                right = size.width - left - width - outset,
+                bottom = size.height - cardHeight.roundToPx() - outset
             ) {
                 drawRoundRect(
                     brush = border.brush,
@@ -2403,5 +2649,39 @@ private fun ModernShowAllCard(
 /** Logo height on a widened expanding-poster card, as a share of the card height. */
 private const val EXPAND_ROW_LOGO_HEIGHT_FRACTION = 0.17f
 
+/** The selector's demo in the row style menu: the row takes its new shape first, then steps. */
+private const val ROW_SELECTOR_DEMO_DELAY_MS = 450L
+private const val ROW_SELECTOR_DEMO_HOLD_MS = 700L
+
 private const val LEAD_PRELOAD_ATTEMPTS = 4
 private const val LEAD_PRELOAD_DELAY_MS = 900L
+
+/** Where a row stood when its style menu opened, and the look it had then. */
+private class RowPlaceBeforeMenu(
+    val shape: List<Any?>,
+    /** The first card on screen, found again by key: a timeline puts the cards in another order. */
+    val itemKey: String?,
+    val index: Int,
+    val offset: Int
+)
+
+private suspend fun LazyListState.returnTo(
+    place: RowPlaceBeforeMenu,
+    row: HeroCarouselRow,
+    spring: androidx.compose.animation.core.AnimationSpec<Float>
+) {
+    val index = row.items.list.indexOfFirst { it.key == place.itemKey }.takeIf { it >= 0 } ?: place.index
+    if (firstVisibleItemIndex == index && firstVisibleItemScrollOffset == place.offset) return
+    val card = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+    try {
+        if (card != null) {
+            animateScrollBy((card.offset + place.offset).toFloat(), spring)
+        } else {
+            animateScrollToItem(index, place.offset)
+        }
+    } catch (interrupted: kotlinx.coroutines.CancellationException) {
+        // Focus coming back to the card stops the scroll half way; the row still has to arrive.
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        scrollToItem(index, place.offset)
+    }
+}

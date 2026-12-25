@@ -36,7 +36,9 @@ data class SimklAuthState(
     val hasFetchedUserSettings: Boolean = false,
     val settingsActivityWatermark: String? = null,
     val pinSession: SimklPinSession? = null,
-    val error: SimklAuthError? = null
+    val error: SimklAuthError? = null,
+    /** The sign-in may only read, so nothing watched here reaches Simkl. Only a new sign-in helps. */
+    val needsReconnect: Boolean = false
 ) {
     val mode: SimklConnectionMode
         get() = when {
@@ -62,8 +64,34 @@ internal data class SimklStoredAuthMetadata(
     val accountType: String? = null,
     val hasFetchedUserSettings: Boolean = false,
     val settingsActivityWatermark: String? = null,
-    val pinSession: SimklPinSession? = null
+    val pinSession: SimklPinSession? = null,
+    val grantScope: String? = null,
+    val tokenExpiresAtEpochMs: Long? = null
 )
+
+/** What Simkl hands out for a sign-in: a short-lived access token and the refresh token that renews it. */
+data class SimklTokenGrant(
+    val accessToken: String,
+    val refreshToken: String? = null,
+    val expiresAtEpochMs: Long? = null,
+    /** Space separated, as Simkl answered it. */
+    val scope: String? = null
+) {
+    override fun toString(): String = "SimklTokenGrant(scope=$scope)"
+}
+
+internal const val SIMKL_READ_SCOPE = "media:read"
+internal const val SIMKL_WRITE_SCOPE = "media:write"
+
+/**
+ * A sign-in that may only read. Those made before the scope was asked for have none stored: an OAuth 2.0
+ * token among them is read-only, while one from the old PIN flow could always write.
+ */
+internal fun isSimklGrantReadOnly(accessToken: String?, grantScope: String?): Boolean = when {
+    accessToken.isNullOrBlank() -> false
+    grantScope != null -> SIMKL_WRITE_SCOPE !in grantScope
+    else -> accessToken.startsWith("simkl_at_")
+}
 
 internal enum class SimklSettingsRefreshAction {
     NONE,
@@ -93,8 +121,21 @@ internal data class SimklPinResponse(
     @SerialName("verification_url") val verificationUrl: String? = null,
     @SerialName("expires_in") val expiresIn: Long? = null,
     val interval: Int? = null,
-    @SerialName("access_token") val accessToken: String? = null
+    @SerialName("access_token") val accessToken: String? = null,
+    @SerialName("refresh_token") val refreshToken: String? = null,
+    val scope: String? = null
 )
+
+/** Null without an access token. */
+internal fun SimklPinResponse.toGrant(nowEpochMs: Long): SimklTokenGrant? {
+    val token = accessToken?.trim()?.takeIf(String::isNotBlank) ?: return null
+    return SimklTokenGrant(
+        accessToken = token,
+        refreshToken = refreshToken?.trim()?.takeIf(String::isNotBlank),
+        expiresAtEpochMs = expiresIn?.takeIf { it > 0L }?.let { nowEpochMs + it * 1_000L },
+        scope = scope?.trim()?.takeIf(String::isNotBlank)
+    )
+}
 
 @Serializable
 internal data class SimklUserSettingsResponse(

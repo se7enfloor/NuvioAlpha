@@ -45,8 +45,8 @@ data class HomeScreenFocusState(
      * Key format: "${addonId}_${type}_${catalogId}"
      */
     val catalogRowScrollStates: Map<String, Int> = emptyMap(),
-    /** Key of the card each row's window started on: an index goes stale once a row gains items in front. */
-    val catalogRowScrollAnchors: Map<String, String> = emptyMap(),
+    /** Where each row's window started, by card: an index goes stale once a row gains items in front. */
+    val catalogRowScrollAnchors: Map<String, RowScrollAnchor> = emptyMap(),
 
     /**
      * Optional stable key for the currently focused card in grid-style layouts.
@@ -58,3 +58,6 @@ data class HomeScreenFocusState(
      */
     val hasSavedFocus: Boolean = false
 )
+
+/** The card a row's window started on, and how many pixels of it were already scrolled out. */
+data class RowScrollAnchor(val itemKey: String, val offset: Int)

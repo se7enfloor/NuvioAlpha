@@ -6,7 +6,8 @@
 package com.nuvio.tv.ui.screens.player
 
 import com.nuvio.tv.ui.components.glass.GlassMenuRow
-import com.nuvio.tv.ui.components.glass.OverlayGlass
+import com.nuvio.tv.ui.components.glass.GlassTones
+import com.nuvio.tv.ui.components.glass.playerButtonGlass
 import com.nuvio.tv.ui.components.glass.QuickRow
 import com.nuvio.tv.ui.components.glass.GLASS_DIM_PLAYER
 import com.nuvio.tv.ui.components.glass.GlassDialogSurface
@@ -3699,13 +3700,14 @@ private fun ControlButton(
     contentColor: Color = Color.White,
     alwaysShowLabel: Boolean = false
 ) {
-    // The same dark glass as the windows: colour, opacity and hairline edge; the focused button
+    // Glass in the tone picked for the windows, with their hairline edge; the focused button
     // fills with the accent. Fork: it no longer opens into a pill with its name (that width
     // animation re-laid the whole row every frame and made moving along it feel slow on a Mi Box);
     // the name shows beside the time instead (LocalControlFocusLabel).
     val focusLabel = LocalControlFocusLabel.current
     val accent = NuvioTheme.colors.Secondary
     val onAccent = if (accent.luminance() > 0.5f) Color.Black else Color.White
+    val glass = playerButtonGlass(GlassTones.current)
     val disc = CircleShape
     val pillPadding = if (alwaysShowLabel) 12.dp else 0.dp
 
@@ -3757,10 +3759,10 @@ private fun ControlButton(
             },
         shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(disc),
         colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(
-            containerColor = OverlayGlass.copy(alpha = 0.90f),
+            containerColor = glass,
             focusedContainerColor = accent,
             pressedContainerColor = accent,
-            disabledContainerColor = OverlayGlass.copy(alpha = 0.60f),
+            disabledContainerColor = glass.copy(alpha = glass.alpha * 0.67f),
             contentColor = contentColor,
             focusedContentColor = onAccent,
             pressedContentColor = onAccent,

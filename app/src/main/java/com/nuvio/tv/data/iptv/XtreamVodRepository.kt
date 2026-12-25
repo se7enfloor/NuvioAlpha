@@ -168,7 +168,7 @@ class XtreamVodRepository @Inject constructor(
                     .filter { e ->
                         // A provider copy that names another TMDB title isn't this one.
                         (e.tmdbId == null || e.tmdbId == tmdbId) &&
-                            (info.year == null || e.year == null || kotlin.math.abs(e.year - info.year) <= 1)
+                            VodTitles.yearsMatch(e.year, info.year)
                     }
                     .forEach { candidates.putIfAbsent("${it.accountId}:${it.id}", it) }
             }

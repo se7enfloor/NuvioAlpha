@@ -58,8 +58,29 @@ internal const val SPOTLIGHT_ROW_TOP_FRACTION = 0.14f
 internal const val SPOTLIGHT_ROW_CARD_HEIGHT_FRACTION = 0.64f
 internal const val SPOTLIGHT_CARD_ASPECT = 0.8f
 
-/** Expanding-poster row: card height as a share of the screen height (Prime Video: ~54%). */
-internal const val EXPAND_ROW_CARD_HEIGHT_FRACTION = 0.54f
+/**
+ * Expanding-poster row, Prime Video's sizes on a 1080p screen: wide card 1024x576, posters beside it
+ * 384x576, 36 px between cards, a 3 px focus line 4 px outside the card.
+ */
+internal const val EXPAND_ROW_CARD_HEIGHT_FRACTION = 576f / 1080f
+internal const val EXPAND_ROW_POSTER_ASPECT = 2f / 3f
+internal val EXPAND_ROW_CARD_SPACING = 18.dp
+internal val EXPAND_ROW_FRAME_GAP = 2.dp
+internal val EXPAND_ROW_FRAME_LINE = 1.5.dp
+
+/**
+ * Moving along an expanding-poster row: the card left and the card reached go almost to the page's
+ * own colour, change width there, and light up again. The row waits for that, so the old wide card,
+ * the gap and the new poster are never seen together. They are shaded, not made see-through: the
+ * coloured light of the page showed through and changed colour under them. Prime Video's timing.
+ */
+internal const val EXPAND_ROW_SHADE = 0.98f
+internal const val EXPAND_ROW_SHADE_IN_MS = 240
+internal const val EXPAND_ROW_SHADE_OUT_MS = 270
+/** The row holds back until the shade is this far along. */
+internal const val EXPAND_ROW_HOLD_UNTIL = 0.6f
+/** How much of the page's accent light the shade takes on. Plain black stood out as a box. */
+internal const val EXPAND_ROW_SHADE_TINT = 0.12f
 
 /** How long focus rests in an "expanding poster" row before its cards load their wide art ahead. */
 internal const val EXPAND_ROW_WIDEN_DELAY_MS = 350L
@@ -93,13 +114,19 @@ internal fun ModernRankedCard(
     rank: Int,
     cardHeight: Dp,
     itemSpacing: Dp = 0.dp,
-    color: Color = Color(0xFFDADADA),
+    color: Color = RANK_COLOR,
+    /** The row's focus frame stays put: every number gets this room instead of its own. */
+    slot: ClassicRankSlot? = null,
     card: @Composable () -> Unit
 ) {
     val density = LocalDensity.current
     // Digits are ~0.72 of the font size tall, so this makes them ~43% of the card.
     val fontSize = with(density) { (cardHeight * RANK_DIGIT_HEIGHT / RANK_DIGIT_EM).toSp() }
-    val style = remember(fontSize, color) { rankStyle(fontSize, color) }
+    val style = when {
+        slot == null -> remember(fontSize, color) { rankStyle(fontSize, color) }
+        rank > 9 -> slot.pairStyle
+        else -> slot.digitStyle
+    }
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     val (digitPx, rankPx) = remember(rank, style) {
         measurer.measure("8", style).size.width.toFloat() to
@@ -109,7 +136,9 @@ internal fun ModernRankedCard(
         val gapPx = (cardHeight * RANK_GAP_FRACTION - itemSpacing).toPx()
         // The clearance a one-digit rank leaves to the previous card, kept for every rank.
         val clearance = (gapPx - digitPx * (1f - RANK_TUCK)).coerceAtLeast((cardHeight * 0.04f).toPx())
-        if (rank == 1) {
+        if (slot != null) {
+            slot.widthPx.toFloat()
+        } else if (rank == 1) {
             // No card before it: the digit itself starts where the row's title does.
             rankPx * (1f - RANK_TUCK) - fontSize.toPx() * RANK_ONE_INSET
         } else {
@@ -136,7 +165,12 @@ internal fun ModernRankedCard(
                     layout(0, boxHeight) {
                         // Right edge sits RANK_TUCK of the number's width inside the card;
                         // the baseline lands on the card's bottom edge.
-                        val x = (slotPx - placeable.width * (1f - RANK_TUCK)).roundToInt()
+                        // In a shared slot it starts where the row's title does instead.
+                        val x = if (slot != null) {
+                            -(style.fontSize.toPx() * RANK_ONE_INSET).roundToInt()
+                        } else {
+                            (slotPx - placeable.width * (1f - RANK_TUCK)).roundToInt()
+                        }
                         placeable.place(x, boxHeight - baseline)
                     }
                 }
@@ -145,6 +179,30 @@ internal fun ModernRankedCard(
         card()
     }
 }
+
+/** The same room for every classic number, and the smaller type two digits need to fit in it. */
+internal class ClassicRankSlot(val widthPx: Int, val digitStyle: TextStyle, val pairStyle: TextStyle)
+
+@Composable
+internal fun rememberClassicRankSlot(cardHeight: Dp): ClassicRankSlot {
+    val density = LocalDensity.current
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    return remember(cardHeight, density, measurer) {
+        val fontSize = with(density) { (cardHeight * RANK_DIGIT_HEIGHT / RANK_DIGIT_EM).toSp() }
+        val digitStyle = rankStyle(fontSize, RANK_COLOR)
+        fun widest(ranks: IntRange) = ranks.maxOf { measurer.measure(it.toString(), digitStyle).size.width }
+        val digit = widest(1..9)
+        val scale = (digit.toFloat() / widest(10..MODERN_RANK_LIMIT)).coerceAtMost(1f)
+        val inset = with(density) { fontSize.toPx() } * RANK_ONE_INSET
+        ClassicRankSlot(
+            widthPx = (digit * (1f - RANK_TUCK) - inset).roundToInt(),
+            digitStyle = digitStyle,
+            pairStyle = rankStyle(fontSize * scale, RANK_COLOR)
+        )
+    }
+}
+
+private val RANK_COLOR = Color(0xFFDADADA)
 
 /** Rank digits' height as a share of the card height (Legacy's "9"). */
 private const val RANK_DIGIT_HEIGHT = 0.43f
@@ -407,6 +465,82 @@ internal val LEGACY_ROW_SCROLL_SPRING: androidx.compose.animation.core.Animation
         dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
         stiffness = 132f
     )
+
+/**
+ * The "quick rows" setting: the same kind of spring at w = 18 rad/s. Prime Video's rows are 90% there
+ * after about 0.2 s and still after 0.4 s, up, down and sideways (measured on a Mi Box).
+ */
+private val QUICK_ROW_SCROLL_SPRING: androidx.compose.animation.core.AnimationSpec<Float> =
+    androidx.compose.animation.core.spring(
+        dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+        stiffness = 324f
+    )
+
+/** The spring home rows move with, everything that moves along with them included. */
+internal fun rowScrollSpring(quick: Boolean): androidx.compose.animation.core.AnimationSpec<Float> =
+    if (quick) QUICK_ROW_SCROLL_SPRING else LEGACY_ROW_SCROLL_SPRING
+
+/**
+ * [rowScrollSpring] for a scroll that brings the focused row into view. That scroll asks its
+ * spring one frame at a time for the time since the last frame, so the slow frame right after a key
+ * press swallowed most of the way: the rows jumped and then settled. Here a slow frame moves them
+ * by no more than [ROW_SCROLL_MAX_FRAME_MS]; they arrive a little later instead.
+ *
+ * Only for a BringIntoViewSpec: other animations ask for the time since their start.
+ */
+internal fun steadyRowScrollSpring(
+    context: android.content.Context,
+    quick: Boolean = false,
+    /** While true the row only creeps, without losing its spring. Read on every frame. */
+    holdBack: () -> Boolean = { false }
+): androidx.compose.animation.core.AnimationSpec<Float> {
+    // The time arrives already divided by the system's animation scale.
+    val scale = android.provider.Settings.Global.getFloat(
+        context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f
+    ).coerceAtLeast(0.1f)
+    return SteppedAnimationSpec(
+        rowScrollSpring(quick),
+        ((if (quick) QUICK_ROW_SCROLL_MAX_FRAME_MS else ROW_SCROLL_MAX_FRAME_MS) * 1_000_000f / scale).toLong(),
+        heldStepNanos = (HELD_ROW_FRAME_MS * 1_000_000f / scale).toLong(),
+        holdBack = holdBack
+    )
+}
+
+/** What a frame counts for while a row is held back. */
+private const val HELD_ROW_FRAME_MS = 4f
+
+/** Two frames at 60 Hz. */
+private const val ROW_SCROLL_MAX_FRAME_MS = 34f
+
+/** Three frames: a third of the way at most, still less than Prime Video's largest step (a half). */
+private const val QUICK_ROW_SCROLL_MAX_FRAME_MS = 50f
+
+/** [base], asked for at most [maxStepNanos] at a time. */
+internal class SteppedAnimationSpec(
+    private val base: androidx.compose.animation.core.AnimationSpec<Float>,
+    private val maxStepNanos: Long,
+    private val heldStepNanos: Long = maxStepNanos,
+    private val holdBack: () -> Boolean = { false }
+) : androidx.compose.animation.core.AnimationSpec<Float> {
+    override fun <V : androidx.compose.animation.core.AnimationVector> vectorize(
+        converter: androidx.compose.animation.core.TwoWayConverter<Float, V>
+    ): androidx.compose.animation.core.VectorizedAnimationSpec<V> {
+        val spec = base.vectorize(converter)
+        fun step(playTimeNanos: Long) = minOf(playTimeNanos, if (holdBack()) heldStepNanos else maxStepNanos)
+        return object : androidx.compose.animation.core.VectorizedAnimationSpec<V> {
+            override val isInfinite: Boolean get() = spec.isInfinite
+
+            override fun getDurationNanos(initialValue: V, targetValue: V, initialVelocity: V): Long =
+                spec.getDurationNanos(initialValue, targetValue, initialVelocity)
+
+            override fun getValueFromNanos(playTimeNanos: Long, initialValue: V, targetValue: V, initialVelocity: V): V =
+                spec.getValueFromNanos(step(playTimeNanos), initialValue, targetValue, initialVelocity)
+
+            override fun getVelocityFromNanos(playTimeNanos: Long, initialValue: V, targetValue: V, initialVelocity: V): V =
+                spec.getVelocityFromNanos(step(playTimeNanos), initialValue, targetValue, initialVelocity)
+        }
+    }
+}
 
 /** How the timeline's accent line follows focus (Legacy NV_MOLA_FOCO, w = 25 rad/s). */
 internal val TIMELINE_HEAD_SPRING: androidx.compose.animation.core.AnimationSpec<Float> =

@@ -39,7 +39,11 @@ class SimklAuthRepository(
             SimklApiRequest(
                 method = SimklHttpMethod.POST,
                 path = "/oauth2/device",
-                body = buildJsonObject { put("client_id", configuration.clientId) }.toString(),
+                body = buildJsonObject {
+                    put("client_id", configuration.clientId)
+                    // Left out, Simkl signs the account in to read only and refuses every write.
+                    put("scope", "$SIMKL_READ_SCOPE $SIMKL_WRITE_SCOPE")
+                }.toString(),
                 requiresAuthentication = false,
                 retryPolicy = SimklRetryPolicy.NEVER
             )
@@ -117,9 +121,9 @@ class SimklAuthRepository(
             throw SimklAuthException(SimklAuthError.NETWORK, error)
         }
         val payload = decodePinResponse(response.body)
-        val token = payload.accessToken?.trim()?.takeIf(String::isNotBlank)
-        if (token != null) {
-            if (!storage.completePinAuthorization(token, authScope)) {
+        val grant = payload.toGrant(nowEpochMs())
+        if (grant != null) {
+            if (!storage.saveGrant(grant, authScope)) {
                 return@withLock SimklPinPollResult.Invalidated
             }
             try {
@@ -141,7 +145,8 @@ class SimklAuthRepository(
     ): String? {
         if (!storage.isCurrent(scope) || !storage.state.value.isAuthenticated) return null
         val response = apiClient.execute(
-            request = SimklApiRequest(SimklHttpMethod.POST, "/users/settings"),
+            // GET: Simkl counts every POST as a write and refuses it to a token that may only read.
+            request = SimklApiRequest(SimklHttpMethod.GET, "/users/settings"),
             expectedAuthScope = scope
         )
         val settings = runCatching { json.decodeFromString<SimklUserSettingsResponse>(response.body) }.getOrNull()

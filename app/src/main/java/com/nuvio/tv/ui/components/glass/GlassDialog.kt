@@ -94,7 +94,18 @@ private fun glassBrush(base: Color, accent: Color, tint: Float, top: Float, bott
 internal fun overlayGlassBrush(tone: GlassTone, accent: Color): Brush = when (tone) {
     GlassTone.DARK -> glassBrush(OverlayGlass, accent, 0.07f, 0.90f, 0.92f)
     GlassTone.MEDIUM -> glassBrush(OverlayGlassGrey, accent, 0.06f, 0.80f, 0.80f)
-    GlassTone.LIGHT -> glassBrush(OverlayGlassGrey, accent, 0.06f, 0.74f, 0.74f)
+    GlassTone.LIGHT -> glassBrush(OverlayGlassGrey, accent, 0.06f, 0.70f, 0.70f)
+}
+
+/**
+ * Fill of the player's round buttons in the picked tone. They sit on the controls' bottom gradient,
+ * which already hides about 60% of the video there, so they are thinner than the windows: this way
+ * about as much of the video shows through them as through the info panel.
+ */
+internal fun playerButtonGlass(tone: GlassTone): Color = when (tone) {
+    GlassTone.DARK -> OverlayGlass.copy(alpha = 0.77f)
+    GlassTone.MEDIUM -> OverlayGlassGrey.copy(alpha = 0.50f)
+    GlassTone.LIGHT -> OverlayGlassGrey.copy(alpha = 0.34f)
 }
 
 /** The same tones over real blur (side menu, Android 12 and newer): thinner, or the blur would not show. */

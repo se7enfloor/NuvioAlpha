@@ -14,7 +14,9 @@ class PlayerScrubRatesTest {
         assertEquals(PlayerScrubRates.STEP_LONG_MS, PlayerScrubRates.stepMsForKeyRepeat(8))
         assertEquals(PlayerScrubRates.STEP_LONG_MS, PlayerScrubRates.stepMsForKeyRepeat(14))
         assertEquals(PlayerScrubRates.STEP_VERY_LONG_MS, PlayerScrubRates.stepMsForKeyRepeat(15))
-        assertEquals(PlayerScrubRates.STEP_VERY_LONG_MS, PlayerScrubRates.stepMsForKeyRepeat(100))
+        assertEquals(PlayerScrubRates.STEP_VERY_LONG_MS, PlayerScrubRates.stepMsForKeyRepeat(27))
+        assertEquals(PlayerScrubRates.STEP_HUGE_MS, PlayerScrubRates.stepMsForKeyRepeat(28))
+        assertEquals(PlayerScrubRates.STEP_HUGE_MS, PlayerScrubRates.stepMsForKeyRepeat(100))
     }
 
     @Test

@@ -140,7 +140,7 @@ android {
         minSdk = 24
         targetSdk = 36
         versionCode = 1089
-        versionName = "1.2.0-beta.10.1"
+        versionName = "1.2.0-beta.10.2"
         // Canlı TV (NuvioPlusIPTV'den): hızlı "baştan izle" başlangıcı; -PfastTsRewind=false kapatır.
         buildConfigField("boolean", "FAST_TS_REWIND",
             (providers.gradleProperty("fastTsRewind").orNull?.toBoolean() ?: true).toString())
@@ -241,7 +241,7 @@ android {
             buildConfigField("String", "TV_LOGIN_WEB_BASE_URL", "\"${devProperties.getProperty("TV_LOGIN_WEB_BASE_URL", "https://nuvio.tv/tv-login")}\"")
             buildConfigField("String", "DEVICE_LOGIN_WEB_BASE_URL", "\"${devProperties.getProperty("DEVICE_LOGIN_WEB_BASE_URL", "https://nuvio.tv/link")}\"")
             buildConfigField("String", "PARENTAL_GUIDE_API_URL", "\"${devProperties.getProperty("PARENTAL_GUIDE_API_URL", "")}\"")
-            buildConfigField("String", "INTRODB_API_URL", "\"${devProperties.getProperty("INTRODB_API_URL", "")}\"")
+            buildConfigField("String", "INTRODB_API_URL", "\"${devProperties.getProperty("INTRODB_API_URL", localProperties.getProperty("INTRODB_API_URL", ""))}\"")
             buildConfigField("String", "TRAILER_API_URL", "\"${devProperties.getProperty("TRAILER_API_URL", "")}\"")
             buildConfigField("String", "IMDB_RATINGS_API_BASE_URL", "\"${devProperties.getProperty("IMDB_RATINGS_API_BASE_URL", "")}\"")
             buildConfigField("String", "SUPPORTERS_API_BASE_URL", buildConfigString(resolveProperty(devProperties, localProperties, "SUPPORTERS_API_BASE_URL", "https://nuvio.tv/")))
@@ -347,6 +347,9 @@ android {
             jniLibs.srcDir(layout.buildDirectory.dir("generated/usenet/jniLibs"))
             assets.srcDir(rootProject.file("native/usenet/licenses"))
         }
+        // NuvioTV fork: deneme derlemesi Alpha gibi görünür (logo, açılış, afişler); adı ve ana ekran afişi
+        // src/fullDebug/AndroidManifest.xml ile ayrılır.
+        maybeCreate("fullDebug").res.srcDir("src/release/res")
     }
 
     packaging {
@@ -379,10 +382,10 @@ androidComponents {
         val isPlaystore = variant.productFlavors.any { it.second == "playstore" }
         val isFull = variant.productFlavors.any { it.second == "full" }
         if (isFull) {
-            // NuvioTV fork (kullanıcı kararı): hızlı test için debug derlemesi Alpha'nın üstüne kurulur, veriler kalır.
-            // Aynı anahtarla imzalı; versionCode release ile aynı düzende (-PalphaBuild), yoksa install -r eski sürüm diye reddeder.
-            // R8 yok: işlev denemesi içindir, hız ölçümü ve günlük kullanım için release kurulmalı.
-            variant.applicationId.set("com.nuvio.tv.alpha")
+            // NuvioTV fork: hızlı deneme derlemesi "Nuvio Alpha Test" adıyla ayrı uygulama olarak kurulur. Alpha'nın üstüne
+            // kurulamaz: R8 kayıtlı verinin alan adlarını kısalttığı için debug o veriyi okuyamaz ve açılışta çöker.
+            // R8 yok: işlev ve görünüm denemesi içindir, hız ölçümü ve günlük kullanım için release kurulmalı.
+            variant.applicationId.set("com.nuvio.tv.alpha.test")
             val alphaBuild = (project.findProperty("alphaBuild") as String?)?.toIntOrNull() ?: 2
             variant.outputs.forEach { output ->
                 output.versionCode.set((android.defaultConfig.versionCode ?: 1) * 100 + alphaBuild)
@@ -403,7 +406,8 @@ androidComponents {
     // Only the full flavor ships the in-app updater.
     onVariants(selector().withFlavor("distribution" to "full")) { variant ->
         // AGP makes no ART profile for debuggable variants, and ART ignores .dm files for them anyway.
-        if (variant.debuggable) return@onVariants
+        // Fork: the test build is never the target of an in-app update either.
+        if (variant.debuggable || variant.buildType == "debug") return@onVariants
         val variantName = variant.name.replaceFirstChar { it.uppercase() }
         val embedTask = tasks.register<EmbedUpdateDexMetadataTask>("embed${variantName}UpdateDexMetadata") {
             dexMetadataDirectory.from(provider {
@@ -415,6 +419,9 @@ androidComponents {
         variant.sources.assets?.addGeneratedSourceDirectory(embedTask, EmbedUpdateDexMetadataTask::outputDirectory)
     }
 }
+
+// NuvioTV fork: debug, debuggable olmadığı için yayın denetimi (lintVital) onda da çalışıyordu; dakikalar alıyor.
+tasks.matching { it.name.contains("lintVital", ignoreCase = true) && it.name.contains("Debug") }.configureEach { enabled = false }
 
 afterEvaluate {
     tasks.withType<L8DexDesugarLibTask>().configureEach {

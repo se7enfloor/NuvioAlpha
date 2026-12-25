@@ -301,6 +301,7 @@ internal fun ModernHomeRowsList(
     )
     val lastRapidNavRowKeyRef = remember { arrayOfNulls<String>(1) }
     val rowSizes by com.nuvio.tv.core.layout.RowSizes.state.collectAsState()
+    val rowSelectors by com.nuvio.tv.core.layout.RowSelectors.state.collectAsState()
     val rowSizeKeyPrefix = LocalRowSizeKeyPrefix.current
     val rowFadeDistancePx = with(LocalDensity.current) { 160.dp.toPx() }
     val heroBandPx = with(LocalDensity.current) { heroBand.toPx() }
@@ -503,10 +504,11 @@ internal fun ModernHomeRowsList(
                     }
                 }
                 // Small / medium / large, picked from the row's long-press menu.
-                val rowSizeScale = rowSizes[rowSizeKeyPrefix + row.key]?.scale ?: 1f
+                val rowSize = row.previewSize ?: rowSizes[rowSizeKeyPrefix + row.key]
+                val rowSizeScale = rowSize?.scale ?: 1f
                 // Portrait cards are the tallest: large ones grow only as far as the screen has room
                 // under them, a timeline's line and years included.
-                val isLargeTimeline = row.isLargePortraitTimeline(rowSizes[rowSizeKeyPrefix + row.key], useLandscapePosters)
+                val isLargeTimeline = row.isLargePortraitTimeline(rowSize, useLandscapePosters)
                 val portraitSizeScale = if (rowSizeScale > 1f) {
                     val below = if (isLargeTimeline) {
                         TIMELINE_COMPACT_STRIP_HEIGHT + LARGE_TIMELINE_BOTTOM_MARGIN - LARGE_TIMELINE_ROW_LIFT
@@ -569,12 +571,14 @@ internal fun ModernHomeRowsList(
                         expandedTrailerPreviewUrl = expandedTrailerPreviewUrl,
                         expandedTrailerPreviewAudioUrl = expandedTrailerPreviewAudioUrl,
                         portraitCatalogCardWidth = if (isExpandRow) {
-                            expandCardHeight * (portraitCatalogCardWidth / portraitCatalogCardHeight)
+                            expandCardHeight * EXPAND_ROW_POSTER_ASPECT
                         } else {
                             portraitCatalogCardWidth * portraitSizeScale
                         },
                         portraitCatalogCardHeight = if (isExpandRow) expandCardHeight else portraitCatalogCardHeight * portraitSizeScale,
                         compactTimeline = isLargeTimeline,
+                        pinnedFrame = row.selectorIn(rowSelectors, rowSizeKeyPrefix) ==
+                            com.nuvio.tv.core.layout.RowSelector.PINNED,
                         landscapeCatalogCardWidth = if (isSpotlightRow) spotlightCardHeight * SPOTLIGHT_CARD_ASPECT else landscapeCatalogCardWidth * rowSizeScale,
                         landscapeCatalogCardHeight = if (isSpotlightRow) spotlightCardHeight else landscapeCatalogCardHeight * rowSizeScale,
                         continueWatchingCardWidth = continueWatchingCardWidth * rowSizeScale,
@@ -614,6 +618,18 @@ internal fun ModernHomeRowsList(
             }
         }
     }
+}
+
+/** The row's selector: the one being tried, else the one saved for its style, else the style's own. */
+private fun HeroCarouselRow.selectorIn(
+    saved: Map<String, com.nuvio.tv.core.layout.RowSelector>,
+    keyPrefix: String
+): com.nuvio.tv.core.layout.RowSelector = when {
+    // "Default" has no settings of its own.
+    !styled -> com.nuvio.tv.core.layout.RowSelector.MOVING
+    else -> previewSelector
+        ?: saved[com.nuvio.tv.core.layout.RowSelectors.key(keyPrefix + key, decoration)]
+        ?: com.nuvio.tv.core.layout.RowSelector.defaultFor(decoration)
 }
 
 /** A timeline row of portrait cards set to large: it is drawn tighter and sits a little higher. */

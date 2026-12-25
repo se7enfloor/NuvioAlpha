@@ -215,7 +215,8 @@ internal fun SimklAccountDialog(
                             ),
                             connectedDescription = stringResource(R.string.simkl_description),
                             statusMessage = state.statusMessage,
-                            errorMessage = state.errorMessage,
+                            errorMessage = state.errorMessage
+                                ?: stringResource(R.string.simkl_reconnect_needed).takeIf { state.needsReconnect },
                             isLoading = state.isLoading,
                             onSync = onSync,
                             onDisconnect = onDisconnect,

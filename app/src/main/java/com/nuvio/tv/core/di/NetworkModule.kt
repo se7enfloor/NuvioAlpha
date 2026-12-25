@@ -233,7 +233,9 @@ object NetworkModule {
                 scope = authorization.scope,
                 expectedAccessToken = authorization.accessToken
             )
-        }
+        },
+        onRefreshed = storage::replaceGrant,
+        onReadOnly = { storage.markReadOnly(it) }
     )
 
     @Provides

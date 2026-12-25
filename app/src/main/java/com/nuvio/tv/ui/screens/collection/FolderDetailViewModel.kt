@@ -57,11 +57,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 
 data class FolderDetailUiState(
@@ -156,7 +158,17 @@ class FolderDetailViewModel @Inject constructor(
      * Row styles of a folder are stored with the home ones, under a key prefixed with the folder,
      * so the same catalog can look different on the home screen and inside each collection.
      */
-    internal val rowStyleKeyPrefix = "folder:$collectionId/$folderId|"
+    internal val rowStyleKeyPrefix =
+        "${com.nuvio.tv.core.layout.RowStylePreview.FOLDER_PREFIX}$collectionId/$folderId|"
+
+    /** The look the row style menu is trying on one of this folder's rows. */
+    private val rowPreview: com.nuvio.tv.core.layout.RowStylePreview.Look?
+        get() = com.nuvio.tv.core.layout.RowStylePreview.look.value
+            ?.takeIf { it.rowKey.startsWith(rowStyleKeyPrefix) }
+            ?.let { it.copy(rowKey = it.rowKey.removePrefix(rowStyleKeyPrefix)) }
+
+    /** One build at a time: the last one to run has the newest styles and preview. */
+    private val modernPresentationMutex = kotlinx.coroutines.sync.Mutex()
     // Declared before init: loadFolder may run before later initializers.
     private val viewStyleFolderKey = "$collectionId/$folderId"
     private var collectionDefaultViewMode: FolderViewMode = FolderViewMode.TABBED_GRID
@@ -244,6 +256,13 @@ class FolderDetailViewModel @Inject constructor(
                     // Before the folder has loaded there is nothing to restyle: the first build picks the styles up.
                     if (_uiState.value.followLayoutHomeState != null) rebuildFollowLayoutState()
                 }
+        }
+        viewModelScope.launch {
+            com.nuvio.tv.core.layout.RowStylePreview.look
+                .map { rowPreview }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { if (_uiState.value.followLayoutHomeState != null) rebuildFollowLayoutState() }
         }
     }
 
@@ -647,6 +666,7 @@ class FolderDetailViewModel @Inject constructor(
                     (currentHomeLayout != HomeLayout.MODERN || tmdbSettings.modernHomeEnabled)
                 val externalMetaEnabled = layoutPreferenceDataStore.preferExternalMetaAddonDetail.first()
                 val computedHeroEnrichmentEnabled = tmdbEnabledForModern || externalMetaEnabled
+                modernPresentationMutex.withLock {
                 val modernPresentation = buildModernHomePresentation(
                     input = ModernHomePresentationInput(
                         homeRows = homeRows,
@@ -655,6 +675,7 @@ class FolderDetailViewModel @Inject constructor(
                         upcomingItems = emptyList(),
                         useLandscapePosters = state.modernLandscapePostersEnabled,
                         rowStyles = _uiState.value.rowStyles,
+                        preview = rowPreview,
                         showCatalogTypeSuffix = state.catalogTypeSuffixEnabled,
                         showFullReleaseDate = state.showFullReleaseDate,
                         showImdbRatings = state.homeImdbRatingsVisibility.showRatings,
@@ -699,6 +720,7 @@ class FolderDetailViewModel @Inject constructor(
                         mdbListRatingOrder = currentMdbListSettings?.enabledRatingOrder() ?: com.nuvio.tv.domain.model.MDBListSettings.DEFAULT_RATING_ORDER
                     )
                     s.copy(followLayoutHomeState = homeState.copy(modernHomePresentation = modernPresentation))
+                }
                 }
                 scheduleMdbBatchPrefetch()
             }
@@ -1079,7 +1101,7 @@ class FolderDetailViewModel @Inject constructor(
         focusedRowKey: String?,
         focusedItemKeyByRow: Map<String, String>,
         catalogRowScrollStates: Map<String, Int>,
-        catalogRowScrollAnchors: Map<String, String>,
+        catalogRowScrollAnchors: Map<String, com.nuvio.tv.ui.screens.home.RowScrollAnchor>,
         focusedRowIndex: Int = 0,
         focusedItemIndex: Int = 0
     ) {
@@ -1105,7 +1127,7 @@ class FolderDetailViewModel @Inject constructor(
         focusedRowKey: String?,
         focusedItemKeyByRow: Map<String, String>,
         catalogRowScrollStates: Map<String, Int>,
-        catalogRowScrollAnchors: Map<String, String>,
+        catalogRowScrollAnchors: Map<String, com.nuvio.tv.ui.screens.home.RowScrollAnchor>,
         focusedRowIndex: Int = 0,
         focusedItemIndex: Int = 0
     ) {

@@ -141,6 +141,9 @@ internal object VodTitles {
     /** A year in a provider title ("Big Brother UK 2023"), if any. */
     fun yearInTitle(name: String): Int? = YEAR_ANYWHERE.findAll(name).lastOrNull()?.value?.toIntOrNull()
 
+    /** Release years that may be the same title's: a year apart at most, or one of them unknown. */
+    fun yearsMatch(a: Int?, b: Int?): Boolean = a == null || b == null || kotlin.math.abs(a - b) <= 1
+
     /** The latest believable release year (next year, for titles listed early). */
     fun latestYear(): Int = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) + 1
 

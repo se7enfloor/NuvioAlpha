@@ -844,6 +844,11 @@ private fun simklConnectionPresentation(state: SimklSettingsUiState): TrackingCo
             value = stringResource(R.string.tracking_status_connecting),
             color = NuvioTheme.colors.Info
         )
+        state.mode == SimklConnectionMode.CONNECTED && state.needsReconnect -> TrackingConnectionPresentation(
+            subtitle = stringResource(R.string.simkl_reconnect_needed),
+            value = stringResource(R.string.simkl_reconnect_status),
+            color = NuvioTheme.colors.Warning
+        )
         state.mode == SimklConnectionMode.CONNECTED -> TrackingConnectionPresentation(
             subtitle = stringResource(
                 R.string.simkl_connected_as,

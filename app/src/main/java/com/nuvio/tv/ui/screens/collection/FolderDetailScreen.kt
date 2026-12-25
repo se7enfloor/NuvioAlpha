@@ -108,6 +108,7 @@ import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.ui.screens.home.ModernHomeContent
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -292,19 +293,16 @@ fun FolderDetailScreen(
         com.nuvio.tv.ui.screens.home.RowStylePicker(
             current = uiState.rowStyles[styleRowKey],
             sizeKey = sizeKey,
-            onSelect = { style, size ->
+            onSelect = { draft ->
                 val oldStyle = uiState.rowStyles[styleRowKey]
-                viewModel.setRowStyle(styleRowKey, style)
                 rowSizeScope.launch {
-                    val rowSizes = com.nuvio.tv.core.layout.RowSizes
-                    // The style being left keeps its size for the next time it is picked.
-                    if (oldStyle != null && oldStyle.listed != style?.listed) {
-                        rowSizes.saveForStyle(sizeKey, oldStyle.listed.name, rowSizes.of(sizeKey))
-                    }
-                    if (size != null) {
-                        rowSizes.save(sizeKey, size)
-                        if (style != null) rowSizes.saveForStyle(sizeKey, style.listed.name, size)
-                    }
+                    com.nuvio.tv.ui.screens.home.saveRowStyle(
+                        rowKey = sizeKey,
+                        old = oldStyle,
+                        draft = draft,
+                        savedStyle = viewModel.uiState.map { it.rowStyles[styleRowKey] },
+                        saveStyle = { viewModel.setRowStyle(styleRowKey, it) }
+                    )
                 }
                 rowStyleDialogKey = null
             },
@@ -782,7 +780,7 @@ private fun RowsContent(
     focusState: HomeScreenFocusState,
     onNavigateToDetail: (String, String, String) -> Unit,
     onLoadMoreCatalog: (String, String, String) -> Unit = { _, _, _ -> },
-    onSaveFocusState: (Int, Int, String?, Map<String, String>, Map<String, Int>, Map<String, String>, Int, Int) -> Unit,
+    onSaveFocusState: (Int, Int, String?, Map<String, String>, Map<String, Int>, Map<String, com.nuvio.tv.ui.screens.home.RowScrollAnchor>, Int, Int) -> Unit,
     isItemWatched: (MetaPreview) -> Boolean = { false },
     onItemFocus: (MetaPreview) -> Unit = {},
     onItemLongPress: (MetaPreview, String) -> Unit = { _, _ -> },
@@ -1091,7 +1089,7 @@ private fun FollowLayoutContent(
     onLoadMoreCatalog: (String, String, String) -> Unit = { _, _, _ -> },
     onSelectTab: (Int) -> Unit = {},
     onLoadMoreForSelectedTab: () -> Unit = {},
-    onSaveFocusState: (Int, Int, String?, Map<String, String>, Map<String, Int>, Map<String, String>, Int, Int) -> Unit,
+    onSaveFocusState: (Int, Int, String?, Map<String, String>, Map<String, Int>, Map<String, com.nuvio.tv.ui.screens.home.RowScrollAnchor>, Int, Int) -> Unit,
     onSaveTabFocusState: (Int, Int, String?) -> Unit = { _, _, _ -> },
     onItemFocus: (MetaPreview) -> Unit = {},
     onPreloadAdjacentItem: (MetaPreview) -> Unit = {},

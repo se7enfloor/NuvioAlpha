@@ -87,12 +87,15 @@ class LayoutPreferenceDataStore @Inject constructor(
     private val rowPosterStylesKey = stringPreferencesKey("row_poster_styles")
     private val artworkChoicesKey = stringPreferencesKey("artwork_choices")
     private val rowSizesKey = stringPreferencesKey("row_sizes")
+    private val rowSelectorsKey = stringPreferencesKey("row_selectors")
     private val homeDescriptionLengthKey = stringPreferencesKey("home_description_length")
     private val playerExitToHomeKey = booleanPreferencesKey("player_exit_to_home")
     private val detailDescriptionLengthKey = stringPreferencesKey("detail_description_length")
     private val dynamicPosterAccentEnabledKey = booleanPreferencesKey("dynamic_poster_accent_enabled")
     private val accentLogoFirstKey = booleanPreferencesKey("accent_logo_first")
     private val lightModeEnabledKey = booleanPreferencesKey("light_mode_enabled")
+    private val wideHeroEnabledKey = booleanPreferencesKey("wide_hero_enabled")
+    private val quickRowsEnabledKey = booleanPreferencesKey("quick_rows_enabled")
     private val pageTransitionsEnabledKey = booleanPreferencesKey("page_transitions_enabled")
     private val showClockEnabledKey = booleanPreferencesKey("show_clock_enabled")
     private val heroSectionEnabledKey = booleanPreferencesKey("hero_section_enabled")
@@ -286,6 +289,22 @@ class LayoutPreferenceDataStore @Inject constructor(
 
     suspend fun setLightModeEnabled(enabled: Boolean) {
         store().edit { prefs -> prefs[lightModeEnabledKey] = enabled }
+    }
+
+    val wideHeroEnabled: Flow<Boolean> = profileFlow { prefs ->
+        prefs[wideHeroEnabledKey] ?: true
+    }
+
+    suspend fun setWideHeroEnabled(enabled: Boolean) {
+        store().edit { prefs -> prefs[wideHeroEnabledKey] = enabled }
+    }
+
+    val quickRowsEnabled: Flow<Boolean> = profileFlow { prefs ->
+        prefs[quickRowsEnabledKey] ?: false
+    }
+
+    suspend fun setQuickRowsEnabled(enabled: Boolean) {
+        store().edit { prefs -> prefs[quickRowsEnabledKey] = enabled }
     }
 
     val pageTransitionsEnabled: Flow<Boolean> = profileFlow { prefs ->
@@ -777,6 +796,25 @@ class LayoutPreferenceDataStore @Inject constructor(
             gson.fromJson<Map<String, String>>(prefs[rowSizesKey] ?: "", type).orEmpty()
         }.getOrDefault(emptyMap())
             .mapNotNull { (k, v) -> com.nuvio.tv.core.layout.RowSize.fromName(v)?.let { k to it } }
+            .toMap()
+
+    /** Moving or pinned focus frame per home row and style; only the ones that were picked. */
+    val rowSelectors: Flow<Map<String, com.nuvio.tv.core.layout.RowSelector>> = profileFlow { prefs ->
+        readRowSelectors(prefs)
+    }
+
+    suspend fun setRowSelector(key: String, selector: com.nuvio.tv.core.layout.RowSelector) {
+        store().edit { prefs ->
+            prefs[rowSelectorsKey] = gson.toJson((readRowSelectors(prefs) + (key to selector)).mapValues { it.value.name })
+        }
+    }
+
+    private fun readRowSelectors(prefs: Preferences): Map<String, com.nuvio.tv.core.layout.RowSelector> =
+        runCatching {
+            val type = object : TypeToken<Map<String, String>>() {}.type
+            gson.fromJson<Map<String, String>>(prefs[rowSelectorsKey] ?: "", type).orEmpty()
+        }.getOrDefault(emptyMap())
+            .mapNotNull { (k, v) -> com.nuvio.tv.core.layout.RowSelector.fromName(v)?.let { k to it } }
             .toMap()
 
     suspend fun clearRowPosterStyles() {

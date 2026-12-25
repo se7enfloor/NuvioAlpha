@@ -759,6 +759,15 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
             LaunchedEffect(lightModeEnabled, pageTransitionsEnabled, showClockEnabled) {
                 com.nuvio.tv.ui.theme.UiEffects.update(lightModeEnabled, pageTransitionsEnabled, showClockEnabled)
             }
+            val wideHeroEnabled by key(activeProfileId) {
+                layoutPreferenceDataStore.wideHeroEnabled
+            }.collectAsState(initial = true)
+            val quickRowsEnabled by key(activeProfileId) {
+                layoutPreferenceDataStore.quickRowsEnabled
+            }.collectAsState(initial = false)
+            LaunchedEffect(wideHeroEnabled, quickRowsEnabled) {
+                com.nuvio.tv.ui.theme.UiEffects.updateHome(wideHeroEnabled, quickRowsEnabled)
+            }
             val glassTone by key(activeProfileId) {
                 themeDataStore.glassTone
             }.collectAsState(initial = com.nuvio.tv.domain.model.GlassTone.DARK)
@@ -776,6 +785,12 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
             }.collectAsState(initial = emptyMap())
             LaunchedEffect(rowSizes) {
                 com.nuvio.tv.core.layout.RowSizes.update(rowSizes)
+            }
+            val rowSelectors by key(activeProfileId) {
+                layoutPreferenceDataStore.rowSelectors
+            }.collectAsState(initial = emptyMap())
+            LaunchedEffect(rowSelectors) {
+                com.nuvio.tv.core.layout.RowSelectors.update(rowSelectors)
             }
             val homeDescriptionLength by key(activeProfileId) {
                 layoutPreferenceDataStore.homeDescriptionLength
@@ -829,6 +844,9 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
             LaunchedEffect(Unit) {
                 com.nuvio.tv.core.layout.RowSizes.writer = { rowKey, size ->
                     layoutPreferenceDataStore.setRowSize(rowKey, size)
+                }
+                com.nuvio.tv.core.layout.RowSelectors.writer = { key, selector ->
+                    layoutPreferenceDataStore.setRowSelector(key, selector)
                 }
             }
             val accentTheme = mainUiPrefs.theme == com.nuvio.tv.domain.model.AppTheme.ACCENT

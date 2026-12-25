@@ -44,6 +44,8 @@ data class ThemeSettingsUiState(
     /** "Vurgu rengi" theme: take the accent from a coloured logo first, else from the poster. */
     val accentLogoFirst: Boolean = true,
     val showClockEnabled: Boolean = true,
+    val wideHeroEnabled: Boolean = true,
+    val quickRowsEnabled: Boolean = false,
     val pageTransitionsEnabled: Boolean = true
 )
 
@@ -59,6 +61,8 @@ sealed class ThemeSettingsEvent {
     data object DismissAppIconFailure : ThemeSettingsEvent()
     data class SetAccentLogoFirst(val enabled: Boolean) : ThemeSettingsEvent()
     data class SetShowClockEnabled(val enabled: Boolean) : ThemeSettingsEvent()
+    data class SetWideHeroEnabled(val enabled: Boolean) : ThemeSettingsEvent()
+    data class SetQuickRowsEnabled(val enabled: Boolean) : ThemeSettingsEvent()
     data class SetPageTransitionsEnabled(val enabled: Boolean) : ThemeSettingsEvent()
 }
 
@@ -92,6 +96,16 @@ class ThemeSettingsViewModel @Inject constructor(
             layoutPreferenceDataStore.showClockEnabled
                 .distinctUntilChanged()
                 .collectLatest { enabled -> _uiState.update { it.copy(showClockEnabled = enabled) } }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.wideHeroEnabled
+                .distinctUntilChanged()
+                .collectLatest { enabled -> _uiState.update { it.copy(wideHeroEnabled = enabled) } }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.quickRowsEnabled
+                .distinctUntilChanged()
+                .collectLatest { enabled -> _uiState.update { it.copy(quickRowsEnabled = enabled) } }
         }
         viewModelScope.launch {
             layoutPreferenceDataStore.pageTransitionsEnabled
@@ -194,6 +208,12 @@ class ThemeSettingsViewModel @Inject constructor(
             }
             is ThemeSettingsEvent.SetShowClockEnabled -> viewModelScope.launch {
                 layoutPreferenceDataStore.setShowClockEnabled(event.enabled)
+            }
+            is ThemeSettingsEvent.SetWideHeroEnabled -> viewModelScope.launch {
+                layoutPreferenceDataStore.setWideHeroEnabled(event.enabled)
+            }
+            is ThemeSettingsEvent.SetQuickRowsEnabled -> viewModelScope.launch {
+                layoutPreferenceDataStore.setQuickRowsEnabled(event.enabled)
             }
             is ThemeSettingsEvent.SetPageTransitionsEnabled -> viewModelScope.launch {
                 layoutPreferenceDataStore.setPageTransitionsEnabled(event.enabled)
