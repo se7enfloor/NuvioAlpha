@@ -140,6 +140,7 @@ class LiveTvPreferences @Inject internal constructor(
         val groupIcons = booleanPreferencesKey("group_icons")
         val openLiveTvTab = stringPreferencesKey("open_live_tv_tab")
         val smallHeader = booleanPreferencesKey("small_header")
+        val largeHeader = booleanPreferencesKey("large_header")
         val aspectMode = stringPreferencesKey("aspect_mode")
         val groupDuplicateChannels = booleanPreferencesKey("group_duplicate_channels")
         val guideFilterLanguage = stringPreferencesKey("guide_filter_language")
@@ -835,6 +836,7 @@ class LiveTvPreferences @Inject internal constructor(
             groupIcons = p[Keys.groupIcons] ?: d.groupIcons,
             openLiveTvTab = p[Keys.openLiveTvTab] ?: d.openLiveTvTab,
             smallHeader = p[Keys.smallHeader] ?: d.smallHeader,
+            largeHeader = p[Keys.largeHeader] ?: d.largeHeader,
             aspectMode = p[Keys.aspectMode] ?: d.aspectMode,
             groupDuplicateChannels = p[Keys.groupDuplicateChannels] ?: d.groupDuplicateChannels,
             guideFilterLanguage = p[Keys.guideFilterLanguage] ?: d.guideFilterLanguage,
@@ -1301,6 +1303,7 @@ class LiveTvPreferences @Inject internal constructor(
         p[Keys.groupIcons] = s.groupIcons
         p[Keys.openLiveTvTab] = s.openLiveTvTab
         p[Keys.smallHeader] = s.smallHeader
+        p[Keys.largeHeader] = s.largeHeader
         p[Keys.aspectMode] = s.aspectMode
         p[Keys.groupDuplicateChannels] = s.groupDuplicateChannels
         p[Keys.guideFilterLanguage] = s.guideFilterLanguage

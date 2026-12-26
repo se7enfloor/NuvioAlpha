@@ -66,3 +66,13 @@ fun localizedGenreLabel(context: Context, genre: String): String {
     }
 }
 
+/**
+ * At most two single genres for a card's caption. TMDB's series genres are pairs ("Sci-Fi &
+ * Fantasy"), so two of them read like four and do not fit: a pair counts as the two it names.
+ */
+internal fun shortGenres(genres: List<String>): List<String> =
+    genres.flatMap { it.split('&') }
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinctBy { it.lowercase() }
+        .take(2)

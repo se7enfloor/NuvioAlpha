@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.player
 
+import com.nuvio.tv.ui.components.AutoScrollingText
 import android.view.KeyEvent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -208,6 +209,7 @@ internal fun PlayerInfoPanel(
     episodeTitle: String?,
     description: String?,
     hasNextEpisode: Boolean,
+    playbackPaused: Boolean,
     onRestart: () -> Unit,
     onPlayNextEpisode: () -> Unit,
     onReturnToControls: () -> Unit,
@@ -299,12 +301,15 @@ internal fun PlayerInfoPanel(
                     overflow = TextOverflow.Ellipsis
                 )
                 if (!description.isNullOrBlank()) {
-                    Text(
+                    // A longer text scrolls as in the home hero, but only while paused: during playback
+                    // the panel closes before there is time to read on.
+                    AutoScrollingText(
                         text = description,
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.7f),
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
+                        maxLines = 4,
+                        autoScrollEnabled = playbackPaused && !lightMode,
+                        paused = { !open },
                         modifier = Modifier.padding(top = 6.dp)
                     )
                 }

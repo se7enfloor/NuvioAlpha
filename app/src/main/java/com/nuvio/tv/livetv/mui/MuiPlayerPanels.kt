@@ -219,14 +219,14 @@ internal fun MuiPlayerSheet(
             MuiMenu(
                 title = stringResource(R.string.mui7_quick), subtitle = null, onClose = close, wide = true,
                 items = if (list.isEmpty()) listOf(MuiItem(stringResource(R.string.mui7_quick_none), header = true))
-                else list.map { c -> MuiItem("${c.number}  ${c.name}", logo = c.logo, icon = Icons.Filled.History) { onPickChannel(c) } },
+                else list.map { c -> MuiItem("${c.number} · ${c.name}", logo = c.logo, icon = Icons.Filled.History) { onPickChannel(c) } },
             )
         }
     }
 }
 
 private fun streamRows(context: Context, vm: LiveTvViewModel, channel: LiveChannel, pb: LivePlaybackState): List<Pair<String, String>> = buildList {
-    add(context.getString(R.string.iptv_channel_fallback) to "${channel.number}  ${channel.name}")
+    add(context.getString(R.string.iptv_channel_fallback) to "${channel.number} · ${channel.name}")
     if (pb.videoHeight > 0) add(context.getString(R.string.livetv_info_resolution) to (qualityLabel(pb.videoHeight)?.let { "${pb.videoHeight}p  ($it)" } ?: "${pb.videoHeight}p"))
     runCatching { vm.playback.audioLabel() }.getOrNull()?.let { add(context.getString(R.string.mpb_audio) to it) }
     runCatching { vm.playback.captionsInfo() }.getOrNull()?.takeIf { it.isNotBlank() }?.let { add(context.getString(R.string.mpb_subtitles) to it) }

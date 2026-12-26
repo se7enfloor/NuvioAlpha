@@ -47,7 +47,9 @@ data class Stream(
     val debridResolved: Boolean = false,
     val declaredType: String? = null,
     val builtInUsenetRank: Int? = null,
-    val addonGroupNameOverride: String? = null
+    val addonGroupNameOverride: String? = null,
+    /** IPTV fork: 2160, 1080, 720 or 480 as measured in the file by the provider, not read from a name. */
+    val verifiedHeight: Int? = null
 ) {
     val addonGroupName: String get() = addonGroupNameOverride ?: addonName
 
@@ -360,8 +362,12 @@ data class AddonStreams(
     val streams: List<Stream>
 )
 
+/** The flat list of results, with the IPTV copies placed by resolution when that is how they are set. */
+internal fun List<AddonStreams>.flattenInSearchOrder(): List<Stream> =
+    com.nuvio.tv.data.iptv.XtreamVodRepository.placeByResolution(flattenGroups())
+
 /** Restore the search order across indexer groups when presenting a flat list of results. */
-internal fun List<AddonStreams>.flattenInSearchOrder(): List<Stream> {
+private fun List<AddonStreams>.flattenGroups(): List<Stream> {
     val streams = flatMap { it.streams }
     val sortedUsenet = streams.filter { it.builtInUsenetRank != null }
         .sortedBy { it.builtInUsenetRank }

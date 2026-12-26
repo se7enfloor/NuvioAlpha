@@ -185,7 +185,11 @@ sealed class Screen(val route: String) {
     data object LayoutSelection : Screen("layout_selection")
     data object LayoutSettings : Screen("layout_settings")
     data object Account : Screen("account")
-    data object ManageProfiles : Screen("manage_profiles")
+    /** Opens one profile action straight away when given one, the list of profiles otherwise. */
+    data object ManageProfiles : Screen("manage_profiles?action={action}&profileId={profileId}") {
+        fun createRoute(action: String, profileId: Int? = null): String =
+            "manage_profiles?action=$action&profileId=${profileId ?: 0}"
+    }
     data object AuthSignIn : Screen("auth_sign_in")
     data object AuthQrSignIn : Screen("auth_qr_sign_in")
     data object SyncCodeGenerate : Screen("sync_code_generate")

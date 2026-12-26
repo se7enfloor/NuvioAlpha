@@ -74,7 +74,8 @@ internal fun SubtitleStatusPillHost(
                 AutoSyncState.DISABLED -> null
             }
         }
-        uiState.isLoadingAddonSubtitles && selected == null && preferredLanguage != null ->
+        // The list may still load for the subtitle window alone, with nothing being looked for.
+        preferredLanguage != null && viewModel.controller.isSearchingAddonSubtitle(uiState) ->
             SubtitleStatus.Searching(com.nuvio.tv.ui.util.languageCodeToName(preferredLanguage))
         else -> null
     }

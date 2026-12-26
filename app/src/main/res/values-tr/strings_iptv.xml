@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="iptv_title">IPTV (Xtream Codes)</string>
-    <string name="iptv_settings_subtitle">Xtream Codes sağlayıcından film ve diziler. Eklenen hesaplar Canlı TV’ye de aktarılır.</string>
+    <string name="iptv_title">IPTV</string>
+    <string name="iptv_settings_subtitle">Xtream Codes, M3U listeleri ve TV rehberi</string>
     <string name="iptv_account">Hesap</string>
     <string name="iptv_not_connected">Bağlı değil</string>
     <string name="iptv_add_account">Hesap ekle</string>
@@ -29,7 +29,7 @@
     <string name="live_tv_all_channels">Tüm kanallar</string>
     <string name="live_tv_loading">Kanallar yükleniyor…</string>
     <string name="live_tv_empty_category">Bu kategoride kanal yok.</string>
-    <string name="live_tv_not_configured">Xtream Codes hesabını Ayarlar › Entegrasyonlar › IPTV bölümünden ekle.</string>
+    <string name="live_tv_not_configured">Xtream Codes hesabını ya da M3U listeni Ayarlar › IPTV bölümünden ekle.</string>
     <string name="live_tv_channel_count">%1$d kanal</string>
     <string name="iptv_account_disabled">Kapalı</string>
     <string name="iptv_account_summary">%1$d kanal · güncellendi: %2$s</string>
@@ -37,7 +37,7 @@
     <string name="iptv_account_name">Hesap adı</string>
     <string name="iptv_account_name_subtitle">Kaynak listesinde görünür (📡 Ad). Boş bırakılırsa sunucunun adı kullanılır.</string>
     <string name="iptv_enabled">Bu hesabı kullan</string>
-    <string name="iptv_enabled_subtitle">Kanalları Canlı TV\'de görünür.</string>
+    <string name="iptv_enabled_subtitle">Kanalları Canlı TV\'de, filmleri ve dizileri kaynak listesinde görünür.</string>
     <string name="iptv_stream_format">Yayın biçimi</string>
     <string name="iptv_stream_format_subtitle">Otomatik, sağlayıcı yalnızca HLS\'e izin vermiyorsa TS kullanır. HLS listesi okunamayan kanal kendiliğinden TS\'ye geçer.</string>
     <string name="iptv_stream_format_auto">Otomatik</string>
@@ -65,6 +65,7 @@
     <string name="iptv_vod_in_streams_subtitle">Açtığın film ya da bölüm sağlayıcıda varsa, eklentilerinin yanında ayrı bir kaynak (VOD) olarak çıkar</string>
     <string name="iptv_vod_position">Kaynak listesindeki yeri</string>
     <string name="iptv_vod_position_subtitle">VOD grubunun eklentiler arasındaki yeri</string>
+    <string name="iptv_vod_position_by_resolution">Çözünürlüğe göre</string>
     <string name="iptv_vod_position_first">En başta</string>
     <string name="iptv_vod_position_after_first">İlk eklentiden sonra</string>
     <string name="iptv_vod_position_last">En sonda</string>
@@ -115,4 +116,23 @@
     <string name="live_tv_search_hint">Kanal adı</string>
     <string name="live_tv_search_none">Kanal bulunamadı.</string>
     <string name="live_tv_catchup_keys">OK duraklat · ◀ ▶ 30 sn · Geri: canlı yayın</string>
+    <string name="iptv_sources_title">Kaynaklarım</string>
+    <string name="iptv_add_source">Kaynak ekle</string>
+    <string name="iptv_add_source_subtitle">Xtream, M3U, Stalker ya da eklenti</string>
+    <string name="iptv_add_source_prompt">Neyi eklemek istiyorsun?</string>
+    <string name="iptv_source_xtream">Xtream hesabı</string>
+    <string name="iptv_source_xtream_subtitle">Kanallar, filmler ve diziler</string>
+    <string name="iptv_update_all">Hepsini güncelle</string>
+    <string name="iptv_update_all_subtitle">Kanallar, filmler, diziler ve TV rehberi</string>
+    <string name="iptv_count_channels">%1$s kanal</string>
+    <string name="iptv_count_movies">%1$s film</string>
+    <string name="iptv_count_series">%1$s dizi</string>
+    <string name="iptv_account_update">Hesabı güncelle</string>
+    <string name="iptv_account_more">Giriş bilgileri, kanal listesi ve rehber</string>
+    <string name="iptv_account_more_subtitle">Sunucu ve şifre, saat kaydırma, geriye dönük izleme, sıra</string>
+    <string name="iptv_guide_updates">Rehber ve güncelleme</string>
+    <string name="iptv_guide_updates_subtitle">Ek rehberler, güncelleme sıklığı, DNS, yedek</string>
+    <string name="iptv_remove_title">Bu hesap kaldırılsın mı?</string>
+    <string name="iptv_remove_message">“%1$s” hesabının kanalları Canlı TV\'den, filmleri ve dizileri kaynak listesinden kalkar. Kayıtlı giriş bilgisi silinir.</string>
+    <string name="iptv_island_updating">IPTV güncelleniyor…</string>
 </resources>

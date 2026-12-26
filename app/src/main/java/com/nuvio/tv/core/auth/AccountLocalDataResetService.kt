@@ -53,6 +53,7 @@ class AccountLocalDataResetService @Inject constructor(
     private fun isAccountFile(file: File): Boolean {
         return file.name == "cw_enrichment" ||
             file.name == CalendarStore.DIRECTORY ||
+            file.name == "launcher_cards" ||
             file.name == "plugin_code" ||
             file.name.startsWith("plugin_code_p")
     }

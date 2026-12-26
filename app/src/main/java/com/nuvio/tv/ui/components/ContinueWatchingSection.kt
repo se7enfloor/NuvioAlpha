@@ -6,6 +6,7 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PhotoSizeSelectLarge
 import androidx.compose.material.icons.Icons
 import com.nuvio.tv.ui.components.glass.GlassMenuRow
 import com.nuvio.tv.ui.screens.home.continueWatchingItemKey
@@ -1296,7 +1297,7 @@ fun ContinueWatchingOptionsDialog(
         }
         GlassMenuRow(stringResource(R.string.cw_action_remove), Icons.Default.Delete, onRemove)
         if (sizeRowKey != null) {
-            RowSizeSelector(rowKey = sizeRowKey)
+            RowSizeSelector(rowKey = sizeRowKey, icon = Icons.Default.PhotoSizeSelectLarge)
         }
     }
 }

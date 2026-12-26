@@ -293,7 +293,7 @@ internal fun MuiGuideDisplayPanel(
                     { m -> SwitchTile(stringResource(R.string.mui_disp_poster), stringResource(R.string.mui_disp_poster_note), settings.showPosters, m) { vm.updateSettings { it.copy(showPosters = !it.showPosters) } } })
                 val shownParts = listOf(GuideInfoPart.CHANNEL, GuideInfoPart.TAGS, GuideInfoPart.TITLE, GuideInfoPart.TIME, GuideInfoPart.LEFT,
                     GuideInfoPart.CATEGORY, GuideInfoPart.PROGRESS, GuideInfoPart.DESCRIPTION).count { it !in hidden }
-                Two({ m -> SwitchTile(stringResource(R.string.mui_disp_smaller_top), stringResource(R.string.mui_disp_smaller_top_note), settings.smallHeader, m) { vm.updateSettings { it.copy(smallHeader = !it.smallHeader) } } },
+                Two({ m -> ValueTile(stringResource(R.string.mui_disp_top_size), stringResource(guideTopSizeLabel(settings)), m) { vm.updateSettings { nextGuideTopSize(it) } } },
                     { m -> ValueTile(stringResource(R.string.mui_disp_parts), if (shownParts == 8) stringResource(R.string.mui_disp_all_8) else "$shownParts / 8", m) { sub = "parts" } })
                 Heading(stringResource(R.string.mui_disp_layout))
                 Two({ m -> SwitchTile(stringResource(R.string.mui_disp_preview), stringResource(R.string.mui_disp_preview_note), settings.showPreview, m) { vm.updateSettings { it.copy(showPreview = !it.showPreview) } } },

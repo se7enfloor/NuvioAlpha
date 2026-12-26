@@ -18,10 +18,10 @@ class SettingsCatalogTest {
         assertEquals(
             listOf(
                 SettingsCategory.ACCOUNT,
-                SettingsCategory.PROFILES,
                 SettingsCategory.APPEARANCE,
                 SettingsCategory.LAYOUT,
                 SettingsCategory.CONTENT_DISCOVERY,
+                SettingsCategory.IPTV,
                 SettingsCategory.PLAYBACK,
                 SettingsCategory.INTEGRATION,
                 SettingsCategory.TRACKING,
@@ -34,7 +34,7 @@ class SettingsCatalogTest {
     }
 
     @Test
-    fun `secondary profile does not see account or profiles`() {
+    fun `secondary profile does not see the account page`() {
         val categories = visibleSettingsCategories(
             isPrimaryProfile = false,
             isEssentialMode = false,
@@ -42,7 +42,6 @@ class SettingsCatalogTest {
         )
 
         assertFalse(SettingsCategory.ACCOUNT in categories)
-        assertFalse(SettingsCategory.PROFILES in categories)
         assertEquals(SettingsCategory.APPEARANCE, categories.first())
     }
 
@@ -111,17 +110,13 @@ class SettingsCatalogTest {
     }
 
     @Test
-    fun `watch party shows for every profile only while available`() {
-        listOf(true, false).forEach { primary ->
-            val available = visibleSettingsCategories(primary, isEssentialMode = false, isDebugBuild = false, isWatchPartyAvailable = true)
-            val unavailable = visibleSettingsCategories(primary, isEssentialMode = false, isDebugBuild = false, isWatchPartyAvailable = false)
-            assertTrue(SettingsCategory.WATCH_PARTY in available)
-            assertFalse(SettingsCategory.WATCH_PARTY in unavailable)
-        }
-        assertEquals(
-            listOf(SettingsCategory.ACCOUNT, SettingsCategory.PROFILES, SettingsCategory.WATCH_PARTY),
-            visibleSettingsCategories(true, isEssentialMode = false, isDebugBuild = false, isWatchPartyAvailable = true).take(3)
-        )
+    fun `watch party has its own entry only where there is no account page`() {
+        fun categories(primary: Boolean, available: Boolean) =
+            visibleSettingsCategories(primary, isEssentialMode = false, isDebugBuild = false, isWatchPartyAvailable = available)
+
+        assertFalse(SettingsCategory.WATCH_PARTY in categories(primary = true, available = true))
+        assertEquals(SettingsCategory.WATCH_PARTY, categories(primary = false, available = true).first())
+        assertFalse(SettingsCategory.WATCH_PARTY in categories(primary = false, available = false))
     }
 
     private fun allCombinations(): List<List<SettingsCategory>> =

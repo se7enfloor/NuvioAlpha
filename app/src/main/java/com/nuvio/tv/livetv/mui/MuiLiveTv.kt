@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
@@ -547,6 +548,7 @@ internal fun MuiLiveTvScreen(
                     onWatchArchive = ::enterFullscreen,
                     onMounted = { focusKey = origin?.row ?: playing?.key; groupFocusTick++ },
                     onPreviewRect = { previewRect = it },
+                    onPreviewOk = { goFull() },
                 )
             }
             val r = previewRect
@@ -813,7 +815,12 @@ private fun MuiBrowse(
     onWatchArchive: () -> Unit,
     onMounted: () -> Unit,
     onPreviewRect: (Rect?) -> Unit,
+    /** OK on the guide's video box: full screen on what is playing. */
+    onPreviewOk: () -> Unit = {},
 ) {
+    val previewFocus = remember { GuidePreviewFocus() }
+    // Coming back from the video box, the highlight goes to the button it left, not to the tab you are on.
+    var backToTools by remember { mutableStateOf(false) }
     val channelReq = remember { FocusRequester() }
     val wrapReq = remember { FocusRequester() }
     var wrapKey by remember { mutableStateOf<String?>(null) }
@@ -1005,7 +1012,7 @@ private fun MuiBrowse(
     val artwork = settings.showProgramDetails && BarPart.POSTER !in remember(settings.guideInfoHidden) {
         BarPart.parse(settings.guideInfoHidden)
     }
-    val panelHeight = if (settings.smallHeader) 104.dp else 156.dp
+    val panelHeight = guidePanelHeight(settings)
     val previewWidth = if (guide && settings.showPreview) {
         (panelHeight + if (artwork) 36.dp else MuiTopBarRowHeight + 8.dp) * (16f / 9f)
     } else 0.dp
@@ -1021,7 +1028,7 @@ private fun MuiBrowse(
         Row(
             // The floating navigation pill sits in the top-left corner: the tabs start after its measured edge.
             Modifier.fillMaxWidth().height(MuiTopBarRowHeight).padding(end = endInset).muiNavPillInset(reserveNavPill, MuiMargin)
-                .focusProperties { enter = { if (tab == 1) tabReq1 else tabReq0 } }
+                .focusProperties { enter = { if (backToTools) FocusRequester.Default else if (tab == 1) tabReq1 else tabReq0 } }
                 .focusGroup(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1046,7 +1053,10 @@ private fun MuiBrowse(
                 MuiRoundButton(Icons.Filled.Search, stringResource(R.string.nav_search), size = MuiTopBarHeight, onClick = onSearch)
                 Spacer(Modifier.width(MuiTopBarGap))
             } else Spacer(Modifier.weight(1f))
-            MuiTopRound(Icons.Filled.Tune, stringResource(R.string.mui_guide_tools), requester = toolsFocus, onClick = onTools)
+            val toPreview = Modifier.onPreviewKeyEvent { e ->
+                e.key == Key.DirectionRight && e.type == KeyEventType.KeyDown && guide && settings.showPreview && playing != null && previewFocus.enter()
+            }
+            MuiTopRound(Icons.Filled.Tune, stringResource(R.string.mui_guide_tools), modifier = toPreview, requester = toolsFocus, onClick = onTools)
             Spacer(Modifier.width(18.dp))
             if (guide) {
                 BoxWithConstraints(Modifier.weight(1f)) {
@@ -1086,6 +1096,14 @@ private fun MuiBrowse(
                 onWatch = onWatch, onWatchArchive = onWatchArchive, onChannelMenu = onChannelMenu,
                 pickedDate = guideDate,
                 onPreviewRect = onPreviewRect, playing = playing, previewWidth = previewWidth,
+                previewFocus = previewFocus.also {
+                    it.onOk = onPreviewOk
+                    it.onLeft = {
+                        backToTools = true
+                        runCatching { toolsFocus.requestFocus() }
+                        backToTools = false
+                    }
+                },
                 groups = groups,
                 onPickLocked = onPickGroup,
                 onGroupMenu = onGroupMenu,
@@ -1413,7 +1431,7 @@ private fun ChannelRow(
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (settings.showChannelNumbers) MuiText("${ch.number}", size = 16, weight = FontWeight.Medium, color = Mui.Dim, modifier = Modifier.width(57.dp))
+            if (settings.showChannelNumbers) MuiText("${ch.number} ·", size = 16, weight = FontWeight.Medium, color = Mui.Dim, modifier = Modifier.widthIn(min = 57.dp))
             if (settings.showChannelLogos) {
                 MuiLogo(ch.logo, 42.dp, name = ch.name)
                 Spacer(Modifier.width(15.dp))

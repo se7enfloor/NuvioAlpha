@@ -61,6 +61,13 @@ object StreamAutoPlaySelector {
     fun isFromAddon(group: AddonStreams, name: String): Boolean =
         group.addonName == name || group.streams.any { it.addonName == name }
 
+    /** IPTV fork: old provider copies in .avi often do not open, so another copy goes first. */
+    private fun isIptvAvi(stream: Stream): Boolean =
+        stream.addonName == XtreamVodRepository.GROUP_NAME &&
+            stream.getStreamUrl()?.substringBefore('?')?.endsWith(".avi", ignoreCase = true) == true
+
+    private fun List<Stream>.firstBeforeAvi(): Stream? = firstOrNull { !isIptvAvi(it) } ?: firstOrNull()
+
     private fun isPlayable(stream: Stream): Boolean {
         // External URL streams (e.g. error pages, web links) are not playable,
         // except nuvio:// links, which open a page inside Nuvio.
@@ -93,7 +100,7 @@ object StreamAutoPlaySelector {
         val playableStreams = streams.filter { !it.isExternal() && isPlayable(it) }
         if (playableStreams.isEmpty()) return null
 
-        val exact = playableStreams.firstOrNull { it.behaviorHints?.bingeGroup == targetBingeGroup }
+        val exact = playableStreams.filter { it.behaviorHints?.bingeGroup == targetBingeGroup }.firstBeforeAvi()
         if (exact != null) return exact
         if (scraperIdFromPluginBingeGroup(targetBingeGroup) == null) return null
 
@@ -113,7 +120,7 @@ object StreamAutoPlaySelector {
     fun selectEarlyBingeGroupMatch(streams: List<Stream>, targetBingeGroup: String): Stream? {
         if (targetBingeGroup.isBlank()) return null
         val visible = streams.filter { !it.isExternal() }
-        val exact = visible.firstOrNull { it.behaviorHints?.bingeGroup == targetBingeGroup }
+        val exact = visible.filter { it.behaviorHints?.bingeGroup == targetBingeGroup }.firstBeforeAvi()
         if (exact != null) return exact
         if (scraperIdFromPluginBingeGroup(targetBingeGroup) == null) return null
         return selectBingeGroupMatch(visible, targetBingeGroup)
@@ -140,7 +147,19 @@ object StreamAutoPlaySelector {
         bingeGroupOnly: Boolean = false,
         isEpisode: Boolean = false,
         /** Of the film or episode, to tell what a file asks of the connection. */
-        runtimeMinutes: Int? = null
+        runtimeMinutes: Int? = null,
+        /**
+         * Whether "first source" and "regex" may take a provider copy (IPTV) when nothing else plays.
+         * False while other sources may still answer.
+         */
+        iptvMayFillIn: Boolean = true,
+        /**
+         * Whether the user lets auto-play start a provider copy at all. A show already watched from the
+         * provider still goes on, as the addon and plugin selections do not limit that either.
+         */
+        iptvAllowed: Boolean = true,
+        /** Whether a provider copy may beat the other sources in the recommended mode, not just stand in. */
+        iptvMayCompete: Boolean = true
     ): Stream? {
         if (streams.isEmpty()) return null
 
@@ -156,17 +175,23 @@ object StreamAutoPlaySelector {
         fun isAddonStream(stream: Stream) =
             sourceName(stream) in installedAddonNames || sourceName(stream) == BuiltInUsenetService.GROUP_NAME
         val sourceScopedStreams = when (effectiveSource) {
-            // IPTV fork: a provider copy is never picked on its own (only to carry on a show
-            // already watched from the provider: the binge-group match below).
+            // IPTV fork: a provider copy is picked only to carry on a show already watched from
+            // the provider (the binge-group match below), or when there is nothing else to play.
             StreamAutoPlaySource.ALL_SOURCES -> streams.filter { it.addonName != XtreamVodRepository.GROUP_NAME }
             StreamAutoPlaySource.INSTALLED_ADDONS_ONLY -> streams.filter { it.serverTarget != null || isAddonStream(it) }
             StreamAutoPlaySource.ENABLED_PLUGINS_ONLY -> streams.filter { !isAddonStream(it) }
+        }
+        // IPTV fork: IPTV is picked among the addons, but has no part in a narrower scope.
+        val allowedAddons = if (effectiveSource == StreamAutoPlaySource.ALL_SOURCES) {
+            selectedAddons
+        } else {
+            selectedAddons - XtreamVodRepository.GROUP_NAME
         }
         val candidateStreams = sourceScopedStreams.filter { stream ->
             if (stream.serverTarget != null) {
                 true
             } else if (isAddonStream(stream)) {
-                selectedAddons.isEmpty() || sourceName(stream) in selectedAddons
+                allowedAddons.isEmpty() || sourceName(stream) in allowedAddons
             } else {
                 selectedPlugins.isEmpty() || stream.addonName in selectedPlugins
             }
@@ -198,21 +223,31 @@ object StreamAutoPlaySelector {
             ) {
                 !it.isExternal() && it.youTubeIdToResolve() == null && isPlayable(it)
             }
-            releaseSoFar?.let {
-                return RecommendedSource.releaseOrBetter(it, recommend(candidateStreams), runtimeMinutes)
-            }
-            return recommend(candidateStreams)
-                // IPTV fork: a provider copy only when nothing else fits.
-                ?: if (effectiveSource == StreamAutoPlaySource.ALL_SOURCES) {
-                    recommend(streams.filter { it.addonName == XtreamVodRepository.GROUP_NAME })
-                } else {
-                    null
-                }
+            val best = releaseSoFar?.let {
+                RecommendedSource.releaseOrBetter(it, recommend(candidateStreams), runtimeMinutes)
+            } ?: recommend(candidateStreams)
+            // IPTV fork: a provider copy when nothing else fits, or when its measured picture is better.
+            if (!iptvAllowed || effectiveSource != StreamAutoPlaySource.ALL_SOURCES) return best
+            val (avi, copies) = streams.filter { it.addonName == XtreamVodRepository.GROUP_NAME }
+                .partition(::isIptvAvi)
+            if (best == null) return recommend(copies) ?: recommend(avi)
+            if (!iptvMayCompete || best.addonName == XtreamVodRepository.GROUP_NAME) return best
+            return recommend(copies.filter { it.verifiedHeight != null })
+                ?.takeIf { RecommendedSource.iptvWins(it, best, runtimeMinutes) }
+                ?: best
+        }
+
+        if (mode == StreamAutoPlayMode.MANUAL) return null
+
+        // IPTV fork: with no other source to play, the provider's copy, whatever the regex says (its
+        // names rarely tell the quality). A torrent still being checked counts as a source.
+        if (iptvAllowed && iptvMayFillIn && effectiveSource == StreamAutoPlaySource.ALL_SOURCES &&
+            candidateStreams.none { isPlayable(it) || it.debridCacheStatus?.state == StreamDebridCacheState.CHECKING }
+        ) {
+            return streams.filter { it.addonName == XtreamVodRepository.GROUP_NAME && isPlayable(it) }.firstBeforeAvi()
         }
 
         if (candidateStreams.isEmpty()) return null
-
-        if (mode == StreamAutoPlayMode.MANUAL) return null
 
         return when (mode) {
             StreamAutoPlayMode.MANUAL,

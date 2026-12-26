@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.settings
 
+import com.nuvio.tv.ui.components.SlidingSwitch
 import com.nuvio.tv.ui.components.glass.GlassDialogTheme
 import com.nuvio.tv.ui.components.glass.GlassShape
 import com.nuvio.tv.ui.components.glass.LocalOnGlass
@@ -509,7 +510,8 @@ internal fun SettingsRailButton(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = if (zen) 14.dp else 18.dp),
+                    // Leaves room for "Content & Discovery", the longest English label (160 dp).
+                    .padding(horizontal = if (zen) 8.dp else 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -527,7 +529,7 @@ internal fun SettingsRailButton(
                                     if (showSelected) NuvioTheme.colors.Secondary else Color.Transparent
                                 )
                         )
-                        Spacer(modifier = Modifier.width(NuvioTheme.spacing.md))
+                        Spacer(modifier = Modifier.width(NuvioTheme.spacing.sm))
                     }
                     if (rawIconRes != null) {
                         Image(
@@ -560,15 +562,6 @@ internal fun SettingsRailButton(
                             fontWeight = if (isSelected || isFocused) FontWeight.SemiBold else FontWeight.Medium
                         ),
                         color = if (isSelected || isFocused) NuvioTheme.colors.TextPrimary else NuvioTheme.colors.TextSecondary,
-                    )
-                }
-
-                if (!zen) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = NuvioTheme.colors.TextTertiary,
-                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -924,7 +917,10 @@ internal fun SettingsActionRow(
     leadingIcon: ImageVector? = null,
     @RawRes leadingRawIconRes: Int? = null,
     leadingArtworkSize: Dp = NuvioTheme.spacing.xl,
-    valueColor: Color = NuvioTheme.colors.TextSecondary
+    valueColor: Color = NuvioTheme.colors.TextSecondary,
+    titleColor: Color = NuvioTheme.colors.TextPrimary,
+    titleBadge: String? = null,
+    leadingContent: (@Composable () -> Unit)? = null
 ) {
     val contentAlpha = if (enabled) 1f else 0.4f
     var isFocused by remember { mutableStateOf(false) }
@@ -958,7 +954,10 @@ internal fun SettingsActionRow(
                 .padding(horizontal = 18.dp, vertical = NuvioTheme.spacing.md),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (leadingRawIconRes != null) {
+            if (leadingContent != null) {
+                leadingContent()
+                Spacer(modifier = Modifier.width(NuvioTheme.spacing.lg))
+            } else if (leadingRawIconRes != null) {
                 Image(
                     painter = rememberRawSvgPainter(leadingRawIconRes, leadingArtworkSize),
                     contentDescription = null,
@@ -977,11 +976,26 @@ internal fun SettingsActionRow(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.bodyLarge,
-                        color = NuvioTheme.colors.TextPrimary.copy(alpha = contentAlpha),
+                        color = titleColor.copy(alpha = contentAlpha),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (titleBadge != null) {
+                        Spacer(modifier = Modifier.width(NuvioTheme.spacing.sm))
+                        Text(
+                            text = titleBadge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NuvioTheme.colors.TextSecondary.copy(alpha = contentAlpha),
+                            maxLines = 1,
+                            modifier = Modifier
+                                .background(
+                                    NuvioTheme.colors.TextPrimary.copy(alpha = 0.1f),
+                                    RoundedCornerShape(SettingsPillRadius)
+                                )
+                                .padding(horizontal = NuvioTheme.spacing.sm, vertical = NuvioTheme.spacing.xxs)
+                        )
+                    }
                     if (titleTrailingIcon != null) {
                         Spacer(modifier = Modifier.width(NuvioTheme.spacing.sm))
                         Icon(
@@ -1381,34 +1395,5 @@ internal fun SettingsTogglePill(
     checked: Boolean,
     enabled: Boolean
 ) {
-    val alpha = if (enabled) 1f else 0.35f
-    val glass = LocalOnGlass.current
-    val zen = glass || isFlatSettingsStyle()
-    val trackColor = when {
-        glass && !checked -> Color.White.copy(alpha = 0.18f * alpha)
-        zen && checked -> NuvioTheme.colors.Secondary.copy(alpha = 0.9f * alpha)
-        checked -> NuvioTheme.colors.Secondary.copy(alpha = 0.35f * alpha)
-        else -> NuvioTheme.colors.Border.copy(alpha = alpha)
-    }
-    val knobColor = if (zen && checked) {
-        NuvioTheme.colors.OnSecondary.copy(alpha = alpha)
-    } else {
-        Color.White.copy(alpha = alpha)
-    }
-    Box(
-        modifier = Modifier
-            .width(46.dp)
-            .height(NuvioTheme.spacing.xl)
-            .clip(RoundedCornerShape(SettingsPillRadius))
-            .background(trackColor)
-            .padding(NuvioTheme.spacing.xxs),
-        contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart
-    ) {
-        Box(
-            modifier = Modifier
-                .size(20.dp)
-                .clip(CircleShape)
-                .background(knobColor)
-        )
-    }
+    SlidingSwitch(checked = checked, enabled = enabled)
 }

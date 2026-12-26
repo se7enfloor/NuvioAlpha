@@ -78,6 +78,7 @@ fun PlaybackSettingsContent(
     )
     val installedAddonNames by viewModel.installedAddonNames.collectAsStateWithLifecycle(initialValue = emptyList())
     val enabledPluginNames by viewModel.enabledPluginNames.collectAsStateWithLifecycle(initialValue = emptyList())
+    val hasIptvAccount by viewModel.hasIptvAccount.collectAsStateWithLifecycle(initialValue = false)
     val coroutineScope = rememberCoroutineScope()
     var openDialog by remember { mutableStateOf<PlaybackDialog?>(null) }
     var memoryUsageTrigger by remember { mutableIntStateOf(0) }
@@ -109,6 +110,7 @@ fun PlaybackSettingsContent(
         ) {
             PlaybackSettingsSections(
                 playerSettings = playerSettings,
+                hasIptvAccount = hasIptvAccount,
                 p2p = p2p,
                 transparentLetterbox = transparentLetterbox,
                 zeroDoviLevel5 = zeroDoviLevel5,
@@ -149,6 +151,7 @@ fun PlaybackSettingsContent(
         p2p = p2p,
         installedAddonNames = installedAddonNames,
         enabledPluginNames = enabledPluginNames,
+        hasIptvAccount = hasIptvAccount,
         onUpdate = onUpdate,
         onDismiss = { openDialog = null }
     )

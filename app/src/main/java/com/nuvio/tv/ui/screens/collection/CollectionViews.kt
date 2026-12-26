@@ -348,7 +348,7 @@ private fun MuralTile(
                 if (big) {
                     val facts = listOfNotNull(
                         item.yearOrNull()?.toString(),
-                        item.genres.take(2).joinToString(", ").takeIf { it.isNotBlank() }
+                        com.nuvio.tv.ui.util.shortGenres(item.genres).joinToString(", ").takeIf { it.isNotBlank() }
                     ).joinToString("  ·  ")
                     if (facts.isNotEmpty()) {
                         Text(facts, color = Color.White.copy(alpha = 0.87f), fontSize = 13.sp, maxLines = 1)

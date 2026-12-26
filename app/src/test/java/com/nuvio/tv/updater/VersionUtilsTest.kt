@@ -19,6 +19,7 @@ class VersionUtilsTest {
     fun `a fix for a beta sits between that beta and the next one`() {
         assertTrue(VersionUtils.isRemoteNewer(remote = "1.2.0-beta.10.1", local = "1.2.0-beta.10"))
         assertTrue(VersionUtils.isRemoteNewer(remote = "1.2.0-beta.10.2", local = "1.2.0-beta.10.1"))
+        assertTrue(VersionUtils.isRemoteNewer(remote = "1.2.0-beta.10.3", local = "1.2.0-beta.10.2"))
         assertTrue(VersionUtils.isRemoteNewer(remote = "1.2.0-beta.11", local = "1.2.0-beta.10.1"))
         assertFalse(VersionUtils.isRemoteNewer(remote = "1.2.0-beta.10", local = "1.2.0-beta.10.1"))
     }

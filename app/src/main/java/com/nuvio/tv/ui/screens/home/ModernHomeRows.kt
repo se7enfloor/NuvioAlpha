@@ -132,6 +132,7 @@ import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.model.ContinueWatchingCardStyle
 import com.nuvio.tv.domain.model.PLACEHOLDER_IMAGE_URL
 import com.nuvio.tv.domain.model.isPlaceholder
+import com.nuvio.tv.ui.components.spotlightLogoShade
 import com.nuvio.tv.ui.components.CardNetworkLogo
 import com.nuvio.tv.ui.components.ContinueWatchingCard
 import com.nuvio.tv.ui.components.continueWatchingArtworkWidth
@@ -153,6 +154,7 @@ import com.nuvio.tv.ui.components.rememberArtworkBackedFocusGlow
 import com.nuvio.tv.ui.components.rememberPlaceholderShimmerOffsetState
 import com.nuvio.tv.LocalSidebarExpanded
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
@@ -164,6 +166,7 @@ import com.nuvio.tv.ui.util.StableRef
 import com.nuvio.tv.ui.util.asStable
 import com.nuvio.tv.ui.util.contentTextDirection
 import com.nuvio.tv.ui.util.rememberLongPressKeyTracker
+import com.nuvio.tv.ui.util.shortGenres
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.debounce
@@ -188,9 +191,9 @@ internal val LocalFastScrollActive = compositionLocalOf<State<Boolean>> { mutabl
 /** Set by a collection page: its rows keep card sizes apart from the same catalog's row on home. */
 internal val LocalRowSizeKeyPrefix = androidx.compose.runtime.staticCompositionLocalOf { "" }
 
-/** Opens the small / medium / large menu of a row (rowKey, row title); provided by ModernHomeContent. */
-internal val LocalRowSizeRequest =
-    androidx.compose.runtime.staticCompositionLocalOf<(String, String) -> Unit> { { _, _ -> } }
+/** Opens the row style menu of a collection's row (row key); provided by ModernHomeContent. */
+internal val LocalRowStyleRequest =
+    androidx.compose.runtime.staticCompositionLocalOf<(String) -> Unit> { {} }
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -408,9 +411,6 @@ private fun ModernCatalogRowItem(
         isCardFocusedRef = isCardFocusedRef
     )
 
-    val suppressCardExpansionForHeroTrailer =
-        effectiveAutoplayEnabled &&
-                trailerPlaybackTarget == FocusedPosterTrailerPlaybackTarget.HERO_MEDIA_NO_EXPAND
     // Expansion is armed from a parent-level focusKey timer that can outlive real
     // card focus (e.g. user moves left into the sidebar or onto a placeholder row).
     // Checking isBackdropExpanded() first short-circuits non-candidate cards so
@@ -421,7 +421,7 @@ private fun ModernCatalogRowItem(
     val alwaysWideLead = delayTrailerStart && payload is ModernPayload.Catalog
     val effectiveBackdropExpanded = if (alwaysWideLead) {
         isRowLead
-    } else if (effectiveExpandEnabled && !suppressCardExpansionForHeroTrailer) {
+    } else if (effectiveExpandEnabled) {
         val state = remember(isBackdropExpanded, inWideExpandRow) {
             derivedStateOf { (inWideExpandRow || isBackdropExpanded()) && isCardFocusedState.value }
         }
@@ -454,6 +454,7 @@ private fun ModernCatalogRowItem(
             }
         }
     }
+    val cardTrailerFocusKey = LocalCardTrailerFocusKey.current
     val playTrailerInExpandedCard = if (delayTrailerStart) {
         val trailerDelayMs = LocalExpandRowTrailerDelayMs.current
         var trailerDelayDone by remember { mutableStateOf(false) }
@@ -466,7 +467,8 @@ private fun ModernCatalogRowItem(
         }
         expandedCardTrailerArmed && trailerDelayDone
     } else {
-        expandedCardTrailerArmed
+        expandedCardTrailerArmed &&
+            cardTrailerFocusKey.value == (payload as? ModernPayload.Catalog)?.focusKey
     }
     val trailerPreviewUrl = if (playTrailerInExpandedCard) {
         expandedTrailerPreviewUrl()
@@ -569,7 +571,11 @@ private fun ModernCatalogRowItem(
         },
         onLongPress = onLongPress,
         onBackdropInteraction = onBackdropInteraction,
-        onTrailerEnded = { onExpandedCatalogFocusKeyChange(null) }
+        onTrailerEnded = {
+            cardTrailerFocusKey.value = null
+            // A poster that widened stays wide; its trailer only stops.
+            if (delayTrailerStart || useLandscapePosters) onExpandedCatalogFocusKeyChange(null)
+        }
     )
 }
 
@@ -634,6 +640,7 @@ internal fun ModernRowSection(
     onExpandedCatalogFocusKeyChange: (String?) -> Unit,
     sharedPlaceholderShimmerOffsetState: State<Float>?,
     itemFocusRequesters: StableRef<MutableMap<Int, FocusRequester>> = StableRef(mutableMapOf()),
+    rowLanding: RowLanding,
     /** The row's "Show all" card took focus: it is no title, so the hero must let go of the last one. */
     onShowAllFocused: () -> Unit = {}
 ) {
@@ -1308,6 +1315,27 @@ internal fun ModernRowSection(
             }
         }
 
+        androidx.compose.runtime.SideEffect {
+            rowLanding.rows[rowKey] = { edge ->
+                val firstPayload = row.items.list.firstOrNull()?.payload as? ModernPayload.Catalog
+                if (pinnedFrame || firstPayload?.itemId?.startsWith("__placeholder_") == true) {
+                    null // entered at the first card, as always
+                } else {
+                    val layout = rowListState.layoutInfo
+                    var narrowing = 0
+                    val cards = layout.visibleItemsInfo.filter { it.index < rowItemCount }.map { card ->
+                        // The wide card of an expanding-poster row is a poster again once another has focus.
+                        val start = card.offset - narrowing
+                        val poster = if (isExpandRow) minOf(card.size, expandPosterWidthPx) else card.size
+                        narrowing += card.size - poster
+                        // With the room it takes when it widens, so the row need not scroll.
+                        val room = if (effectiveExpandEnabled) maxOf(poster, expandedCardWidthPx.roundToInt()) else poster
+                        LandingCard(card.index, start, room)
+                    }
+                    nearestLandingCard(edge, cards, (layout.viewportEndOffset - edgeMarginPx).roundToInt())
+                }
+            }
+        }
         val rowResetScope = rememberCoroutineScope()
         val leavingRowVertically = remember(row.key) { booleanArrayOf(false) }
         // "Show all" has no place in focusedItemByRow; coming back from its page returns to it.
@@ -1343,6 +1371,11 @@ internal fun ModernRowSection(
                     .onPreviewKeyEvent { event ->
                         if (event.type == KeyEventType.KeyDown) {
                             leavingRowVertically[0] = event.key == Key.DirectionUp || event.key == Key.DirectionDown
+                            if (leavingRowVertically[0]) {
+                                val index = pinnedFrameIndex.intValue
+                                rowListState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+                                    ?.let { rowLanding.leaveFrom(rowKey, index, it.offset) }
+                            }
                         }
                         sidewaysKeyHeld.value = event.type == KeyEventType.KeyDown &&
                             (event.key == Key.DirectionLeft || event.key == Key.DirectionRight) &&
@@ -1369,7 +1402,12 @@ internal fun ModernRowSection(
                     .focusProperties {
                         onExit = { rowFocusRequester.saveFocusedChild() }
                         onEnter = {
-                            if (!leftFromShowAll.value || !rowFocusRequester.restoreFocusedChild()) {
+                            val vertical = requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Up ||
+                                requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Down
+                            val aligned = if (vertical) rowLanding.landOn(rowKey) else null
+                            if (aligned != null) {
+                                itemFocusRequesters.getOrPut(aligned) { FocusRequester() }.requestFocus()
+                            } else if (!leftFromShowAll.value || !rowFocusRequester.restoreFocusedChild()) {
                                 itemFocusRequesters.getOrPut(focusedItemByRow[rowKey] ?: 0) { FocusRequester() }
                                     .requestFocus()
                             }
@@ -1457,11 +1495,11 @@ internal fun ModernRowSection(
                                         Unit
                                     }
                                 }
-                                // A collection card has no title menu: its long press sets the row size.
+                                // A collection card has no title menu: its long press opens the row style menu.
                                 payload is ModernPayload.CollectionFolder -> {
-                                    val requestRowSize = LocalRowSizeRequest.current
-                                    remember(row.key, row.title, requestRowSize) {
-                                        { requestRowSize(row.key, row.title) }
+                                    val requestRowStyle = LocalRowStyleRequest.current
+                                    remember(row.key, requestRowStyle) {
+                                        { requestRowStyle(row.key) }
                                     }
                                 }
                                 else -> remember(Unit) { {} }
@@ -1718,6 +1756,12 @@ private fun ModernCarouselCard(
     /** The card's place in its row, written in its top start corner. */
     cornerRank: Int? = null
 ) {
+    // Artwork picked by hand on the details page goes before everything the catalog or TMDB gives.
+    val artworkChoice = com.nuvio.tv.core.artwork.rememberArtworkChoice(item.metaPreview?.id)
+    val pickedLogo = artworkChoice?.logo?.takeIf { it.isNotBlank() }
+    val pickedBackdrop = artworkChoice?.backdrop?.takeIf { it.isNotBlank() }
+    @Suppress("NAME_SHADOWING")
+    val item = remember(item, artworkChoice) { item.withArtworkChoice(artworkChoice) }
     val cardShape = remember(cardCornerRadius) { RoundedCornerShape(cardCornerRadius) }
     val cardDepthStyle = LocalCardDepthStyle.current
     val context = LocalContext.current
@@ -1782,7 +1826,7 @@ private fun ModernCarouselCard(
             frozenLogoUrlRef[0] = enrichedLogoUrl
         }
     }
-    val effectiveLogoUrl = frozenLogoUrlRef[0]?.takeIf { !it.isPlaceholder() }
+    val effectiveLogoUrl = pickedLogo ?: frozenLogoUrlRef[0]?.takeIf { !it.isPlaceholder() }
     // Freeze the backdrop URL for landscape cards - prevents image reload when enrichment updates backdrop.
     val dataFrozenBackdrop = item.heroPreview.frozenBackdropUrl?.takeIf { !it.isPlaceholder() }
     val frozenBackdropUrlRef = remember(item.key) { arrayOf(dataFrozenBackdrop ?: item.heroPreview.backdrop?.takeIf { !it.isPlaceholder() }) }
@@ -1793,7 +1837,7 @@ private fun ModernCarouselCard(
     if (!useLandscapeOverlayTreatment && !enrichedBackdropUrl.isNullOrBlank() && frozenBackdropUrlRef[0] != enrichedBackdropUrl) {
         frozenBackdropUrlRef[0] = enrichedBackdropUrl
     }
-    val effectiveBackdropUrl = frozenBackdropUrlRef[0]?.takeIf { !it.isPlaceholder() }
+    val effectiveBackdropUrl = pickedBackdrop ?: frozenBackdropUrlRef[0]?.takeIf { !it.isPlaceholder() }
     val effectiveIgnoreLandscapePoster = alwaysShowLandscapeClearlogo
     val useLandscapeAsExpanded = focusedPosterBackdropExpandEnabled && isBackdropExpanded &&
         !alwaysShowLandscapeClearlogo &&
@@ -1971,7 +2015,7 @@ private fun ModernCarouselCard(
     val hasImage = !imageUrl.isNullOrBlank() || spotlightMeta != null
     val showExpandRowCaption = expandRowCaption && isBackdropExpanded
     val stripCaptionText = if (stripCaption || showExpandRowCaption) {
-        item.metaPreview?.genres?.take(2)?.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+        item.metaPreview?.genres?.let(::shortGenres)?.takeIf { it.isNotEmpty() }?.joinToString(" · ")
     } else {
         null
     }
@@ -2251,9 +2295,9 @@ private fun ModernCarouselCard(
                         muted = focusedPosterBackdropTrailerMuted,
                         cropToFill = true,
                         overscanZoom = MODERN_TRAILER_OVERSCAN_ZOOM,
-                        // Spotlight cards (captionFacts): trailers of scope films carry black bars
-                        // inside the 16:9 frame; find them and zoom them off, as the hero does.
-                        autoCropLetterbox = captionFacts,
+                        // Trailers of scope films carry black bars inside the 16:9 frame; find them
+                        // and zoom them off.
+                        autoCropLetterbox = true,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -2289,9 +2333,16 @@ private fun ModernCarouselCard(
             // Spotlight cards centre the logo and facts; every other card keeps them on the left.
             val captionAlignment = if (captionFacts) Alignment.BottomCenter else Alignment.BottomStart
             if (hasLandscapeLogo) {
+                var logoAspect by remember(effectiveLogoUrl) { mutableStateOf<Float?>(null) }
                 AsyncImage(
                     model = logoModel,
                     contentDescription = item.title,
+                    onSuccess = { success ->
+                        val logo = success.result.image
+                        if (captionFacts && logo.width > 0 && logo.height > 0) {
+                            logoAspect = logo.width.toFloat() / logo.height
+                        }
+                    },
                     onError = { landscapeLogoLoadFailed = true },
                     modifier = Modifier
                         .align(captionAlignment)
@@ -2304,6 +2355,9 @@ private fun ModernCarouselCard(
                             // With a caption under it the logo sits just above the genres line:
                             // the caption starts spacing.sm up and is ~18 dp tall (stripCaptionLift).
                             bottom = if (stripCaptionText != null) NuvioTheme.spacing.sm + 6.dp else NuvioTheme.spacing.sm
+                        )
+                        .then(
+                            if (captionFacts) Modifier.spotlightLogoShade(logoAspect) else Modifier
                         ),
                     contentScale = ContentScale.Fit,
                     // A wide logo is shorter than its box: keep it on the box's floor next to the caption.

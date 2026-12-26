@@ -486,17 +486,9 @@
     <string name="layout_trailer_location_sub">Velg hvor trailerforhåndsvisning avspilles i moderne hjemmet.</string>
     <string name="layout_trailer_expanded_card">Utvidet kort</string>
     <string name="layout_trailer_hero_media">Heltemedier</string>
-    <string name="layout_preset_compact">Kompakt</string>
-    <string name="layout_preset_dense">Tett</string>
     <string name="layout_preset_standard">Standard</string>
-    <string name="layout_preset_balanced">Balansert</string>
-    <string name="layout_preset_comfort">Komfort</string>
-    <string name="layout_preset_large">Stor</string>
     <string name="layout_preset_sharp">Skarp</string>
-    <string name="layout_preset_subtle">Subtil</string>
-    <string name="layout_preset_classic">Klassisk</string>
     <string name="layout_preset_rounded">Avrundet</string>
-    <string name="layout_preset_pill">Pille</string>
     <string name="layout_card_width">Bredde</string>
     <string name="layout_card_radius">Hjørneradius</string>
     <string name="layout_reset_default">Tilbakestill til standardverdier</string>

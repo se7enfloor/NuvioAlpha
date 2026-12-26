@@ -3171,7 +3171,7 @@ private fun GuideHeader(
                             Spacer(Modifier.width(10.dp))
                         }
                         val label = buildString {
-                            if (settings.showChannelNumbers) append("${channel.number}  ")
+                            if (settings.showChannelNumbers) append("${channel.number} · ")
                             append(channelName)
                             playlistName?.let { append("  ·  $it") }
                         }
@@ -3431,12 +3431,12 @@ private fun GuideRow(
             } else {
                 if (settings.showChannelNumbers) {
                     LiveText(
-                        channel.number.toString(),
+                        "${channel.number} ·",
                         // Wide enough for this list's longest number, right-aligned so every number
                         // sits the same short distance from the logo regardless of digit count
                         // (previously left-aligned, which pushed short numbers like "7" away from
                         // the logo by the width of the group's longest number, e.g. "1205").
-                        modifier = Modifier.width(gdp(9f * numberDigits + 4f)),
+                        modifier = Modifier.width(gdp(9f * numberDigits + 13f)),
                         align = TextAlign.End,
                         color = if (channelFocused) cell.text else NuvioTheme.colors.TextSecondary,
                         size = gsp(14f),

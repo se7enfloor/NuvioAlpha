@@ -16,13 +16,17 @@ internal fun LayoutTrailersSection(
     onEvent: (LayoutSettingsEvent) -> Unit
 ) {
     val isModern = uiState.selectedLayout == HomeLayout.MODERN
-    val isModernLandscape = isModern && uiState.modernLandscapePostersEnabled
     val showAutoplayRow = AppFeaturePolicy.inAppTrailerPlaybackEnabled &&
         uiState.selectedLayout != HomeLayout.GRID &&
-        (uiState.focusedPosterBackdropExpandEnabled || isModernLandscape)
+        // On the modern home the trailer can play in the hero, so it does not need the wide card.
+        (isModern || uiState.focusedPosterBackdropExpandEnabled)
 
     // Spotlight and expanding-poster rows exist only on the modern layout.
     val showRowStyleTrailers = AppFeaturePolicy.inAppTrailerPlaybackEnabled && isModern
+
+    // One delay for every trailer: listed once, with the first group that uses it.
+    val homeUsesDelay = isModern && ((showAutoplayRow && uiState.focusedPosterBackdropTrailerEnabled) ||
+        (showRowStyleTrailers && uiState.rowStyleTrailersEnabled))
 
     if (showAutoplayRow || showRowStyleTrailers) {
         SettingsSectionLabel(text = stringResource(R.string.layout_trailers_group_home))
@@ -86,6 +90,8 @@ internal fun LayoutTrailersSection(
         )
     }
 
+    if (homeUsesDelay) TrailerDelayRow(uiState, onEvent)
+
     SettingsSectionLabel(text = stringResource(R.string.layout_section_detail))
     if (AppFeaturePolicy.inAppTrailerPlaybackEnabled) {
         SettingsToggleRow(
@@ -118,17 +124,7 @@ internal fun LayoutTrailersSection(
                     }
                 )
             }
-            SliderSettingsItem(
-                title = stringResource(R.string.audio_trailer_delay),
-                value = uiState.detailPageTrailerAutoplayDelaySeconds,
-                valueText = "${uiState.detailPageTrailerAutoplayDelaySeconds}s",
-                minValue = 3,
-                maxValue = 15,
-                step = 1,
-                onValueChange = { seconds ->
-                    onEvent(LayoutSettingsEvent.SetDetailPageTrailerAutoplayDelaySeconds(seconds))
-                }
-            )
+            if (!homeUsesDelay) TrailerDelayRow(uiState, onEvent)
         }
         if (AppFeaturePolicy.youTubeTrailerPlaybackEnabled) {
             SettingsToggleRow(
@@ -151,6 +147,21 @@ internal fun LayoutTrailersSection(
         checked = uiState.detailPageTrailerButtonEnabled,
         onToggle = {
             onEvent(LayoutSettingsEvent.SetDetailPageTrailerButtonEnabled(!uiState.detailPageTrailerButtonEnabled))
+        }
+    )
+}
+
+@Composable
+private fun TrailerDelayRow(uiState: LayoutSettingsUiState, onEvent: (LayoutSettingsEvent) -> Unit) {
+    SliderSettingsItem(
+        title = stringResource(R.string.audio_trailer_delay),
+        value = uiState.detailPageTrailerAutoplayDelaySeconds,
+        valueText = "${uiState.detailPageTrailerAutoplayDelaySeconds}s",
+        minValue = 3,
+        maxValue = 15,
+        step = 1,
+        onValueChange = { seconds ->
+            onEvent(LayoutSettingsEvent.SetDetailPageTrailerAutoplayDelaySeconds(seconds))
         }
     )
 }

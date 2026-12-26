@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="iptv_title">IPTV (Xtream Codes)</string>
-    <string name="iptv_settings_subtitle">Films and series from your Xtream Codes provider. New logins are also added to Live TV.</string>
+    <string name="iptv_title">IPTV</string>
+    <string name="iptv_settings_subtitle">Xtream Codes, M3U playlists and TV guide</string>
     <string name="iptv_account">Account</string>
     <string name="iptv_not_connected">Not connected</string>
     <string name="iptv_add_account">Add account</string>
@@ -29,7 +29,7 @@
     <string name="live_tv_all_channels">All channels</string>
     <string name="live_tv_loading">Loading channels…</string>
     <string name="live_tv_empty_category">No channels in this category.</string>
-    <string name="live_tv_not_configured">Add your Xtream Codes account in Settings › Integrations › IPTV.</string>
+    <string name="live_tv_not_configured">Add your Xtream Codes account or M3U playlist in Settings › IPTV.</string>
     <string name="live_tv_channel_count">%1$d channels</string>
     <string name="iptv_account_disabled">Off</string>
     <string name="iptv_account_summary">%1$d channels · updated %2$s</string>
@@ -37,7 +37,7 @@
     <string name="iptv_account_name">Account name</string>
     <string name="iptv_account_name_subtitle">Shown on sources (📡 Name). Leave blank to use the server name.</string>
     <string name="iptv_enabled">Use this account</string>
-    <string name="iptv_enabled_subtitle">Its channels show in Live TV.</string>
+    <string name="iptv_enabled_subtitle">Its channels show in Live TV, its movies and series in the source list.</string>
     <string name="iptv_stream_format">Stream format</string>
     <string name="iptv_stream_format_subtitle">Automatic uses TS unless the provider only allows HLS. A channel whose HLS can\'t be read switches to TS by itself.</string>
     <string name="iptv_stream_format_auto">Automatic</string>
@@ -65,6 +65,7 @@
     <string name="iptv_vod_in_streams_subtitle">When a provider has the movie or episode you open, it appears as a source of its own (VOD) next to your addons</string>
     <string name="iptv_vod_position">Place in the source list</string>
     <string name="iptv_vod_position_subtitle">Where the VOD group goes among the addons</string>
+    <string name="iptv_vod_position_by_resolution">By resolution</string>
     <string name="iptv_vod_position_first">First</string>
     <string name="iptv_vod_position_after_first">After the first addon</string>
     <string name="iptv_vod_position_last">Last</string>
@@ -115,4 +116,23 @@
     <string name="live_tv_search_hint">Channel name</string>
     <string name="live_tv_search_none">No channels found.</string>
     <string name="live_tv_catchup_keys">OK pause · ◀ ▶ 30 s · Back: live TV</string>
+    <string name="iptv_sources_title">My sources</string>
+    <string name="iptv_add_source">Add source</string>
+    <string name="iptv_add_source_subtitle">Xtream, M3U, Stalker or an add-on</string>
+    <string name="iptv_add_source_prompt">What do you want to add?</string>
+    <string name="iptv_source_xtream">Xtream account</string>
+    <string name="iptv_source_xtream_subtitle">Channels, movies and series</string>
+    <string name="iptv_update_all">Update everything</string>
+    <string name="iptv_update_all_subtitle">Channels, movies, series and TV guide</string>
+    <string name="iptv_count_channels">%1$s channels</string>
+    <string name="iptv_count_movies">%1$s movies</string>
+    <string name="iptv_count_series">%1$s series</string>
+    <string name="iptv_account_update">Update account</string>
+    <string name="iptv_account_more">Login, channel list and guide</string>
+    <string name="iptv_account_more_subtitle">Server and password, time shift, catch-up, order</string>
+    <string name="iptv_guide_updates">Guide and updates</string>
+    <string name="iptv_guide_updates_subtitle">Extra guides, how often to update, DNS, backup</string>
+    <string name="iptv_remove_title">Remove this account?</string>
+    <string name="iptv_remove_message">The channels of “%1$s” leave Live TV, and its movies and series leave the source list. Your saved login is deleted.</string>
+    <string name="iptv_island_updating">Updating IPTV…</string>
 </resources>

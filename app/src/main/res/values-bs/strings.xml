@@ -560,17 +560,9 @@
     <string name="layout_trailer_location_sub">Odaberi gdje će se trailer preview puštati u Modern Home prikazu.</string>
     <string name="layout_trailer_expanded_card">Proširena Kartica</string>
     <string name="layout_trailer_hero_media">Istaknuti Sadržaj</string>
-    <string name="layout_preset_compact">Kompaktno</string>
-    <string name="layout_preset_dense">Zbijeno</string>
     <string name="layout_preset_standard">Standardno</string>
-    <string name="layout_preset_balanced">Balansirano</string>
-    <string name="layout_preset_comfort">Komforno</string>
-    <string name="layout_preset_large">Veliko</string>
     <string name="layout_preset_sharp">Oštro</string>
-    <string name="layout_preset_subtle">Suptilno</string>
-    <string name="layout_preset_classic">Klasično</string>
     <string name="layout_preset_rounded">Zaobljeno</string>
-    <string name="layout_preset_pill">Oblik Pilule</string>
     <string name="layout_card_width">Širina</string>
     <string name="layout_card_radius">Radius Uglova</string>
     <string name="layout_reset_default">Vrati na Zadano</string>

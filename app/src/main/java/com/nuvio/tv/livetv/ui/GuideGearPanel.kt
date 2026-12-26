@@ -167,7 +167,7 @@ internal fun GuideGearPanel(
                         onChange { it.copy(showPreview = !it.showPreview) }
                     }
                     toggle(Modifier.weight(1f), androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_settings_guide_display_smaller_top), androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.iptv_settings_guide_display_more_channels_fit), settings.smallHeader) {
-                        onChange { it.copy(smallHeader = !it.smallHeader) }
+                        onChange { it.copy(smallHeader = !it.smallHeader, largeHeader = false) }
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

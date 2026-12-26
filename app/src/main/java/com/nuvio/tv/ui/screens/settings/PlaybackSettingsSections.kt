@@ -28,6 +28,7 @@ internal object PlaybackSettingsTestTags {
 @Composable
 internal fun PlaybackSettingsSections(
     playerSettings: PlayerSettings,
+    hasIptvAccount: Boolean,
     p2p: P2pSettingsUi,
     transparentLetterbox: Boolean,
     zeroDoviLevel5: Boolean,
@@ -70,6 +71,7 @@ internal fun PlaybackSettingsSections(
                     PlaybackSectionContent(
                         section = section,
                         playerSettings = playerSettings,
+                        hasIptvAccount = hasIptvAccount,
                         p2p = p2p,
                         transparentLetterbox = transparentLetterbox,
                         zeroDoviLevel5 = zeroDoviLevel5,
@@ -91,6 +93,7 @@ internal fun PlaybackSettingsSections(
 private fun PlaybackSectionContent(
     section: PlaybackSection,
     playerSettings: PlayerSettings,
+    hasIptvAccount: Boolean,
     p2p: P2pSettingsUi,
     transparentLetterbox: Boolean,
     zeroDoviLevel5: Boolean,
@@ -103,7 +106,7 @@ private fun PlaybackSectionContent(
 ) {
     when (section) {
         PlaybackSection.PLAYER -> PlaybackPlayerSection(playerSettings, releaseDecoderOnBackground, playerExitToHome, onUpdate, onOpenDialog)
-        PlaybackSection.STREAM_SELECTION -> PlaybackStreamSelectionSection(playerSettings, onUpdate, onOpenDialog)
+        PlaybackSection.STREAM_SELECTION -> PlaybackStreamSelectionSection(playerSettings, hasIptvAccount, onUpdate, onOpenDialog)
         PlaybackSection.UP_NEXT -> PlaybackUpNextSection(playerSettings, onUpdate, onOpenDialog)
         PlaybackSection.SKIP_SEGMENTS -> PlaybackSkipSegmentsSection(playerSettings, onUpdate)
         PlaybackSection.PLAYER_INTERFACE -> PlaybackPlayerInterfaceSection(playerSettings, onUpdate, onOpenDialog)
@@ -123,6 +126,7 @@ internal fun PlaybackSettingsDialogs(
     p2p: P2pSettingsUi,
     installedAddonNames: List<String>,
     enabledPluginNames: List<String>,
+    hasIptvAccount: Boolean,
     onUpdate: PlaybackSettingsUpdate,
     onDismiss: () -> Unit
 ) {
@@ -160,7 +164,7 @@ internal fun PlaybackSettingsDialogs(
             onDismiss = onDismiss
         )
         else -> {
-            AutoPlaySettingsDialogs(dialog, settings, installedAddonNames, enabledPluginNames, onUpdate, onDismiss)
+            AutoPlaySettingsDialogs(dialog, settings, installedAddonNames, enabledPluginNames, hasIptvAccount, onUpdate, onDismiss)
             AudioSettingsDialogs(dialog, settings, onUpdate, onDismiss)
             SubtitleSettingsDialogs(dialog, settings, onUpdate, onDismiss)
             VideoSettingsDialogs(dialog, settings, onUpdate, onDismiss)

@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.screens.profile
 
+import kotlinx.coroutines.flow.first
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -299,6 +300,10 @@ class ProfileSelectionViewModel @Inject constructor(
             }
         }
     }
+
+    /** Read from storage: [profilePinEnabled] is still empty right after the screen opens. */
+    suspend fun hasProfilePin(profileId: Int): Boolean =
+        profileLockStateDataStore.pinEnabled.first()[profileId] == true
 
     fun isProfilePinEnabled(profileId: Int): Boolean {
         return profilePinEnabled.value[profileId] == true

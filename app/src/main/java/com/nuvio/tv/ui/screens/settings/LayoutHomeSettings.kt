@@ -152,6 +152,15 @@ internal fun LayoutHomeContentSection(
             checked = uiState.modernPosterLabelsEnabled,
             onToggle = { onEvent(LayoutSettingsEvent.SetModernPosterLabelsEnabled(!uiState.modernPosterLabelsEnabled)) }
         )
+        OptionRow(
+            title = stringResource(R.string.layout_row_change_focus),
+            selectedValue = if (uiState.alignedRowsEnabled) 1 else 0,
+            options = listOf(
+                PresetOption(stringResource(R.string.layout_row_change_focus_first), 0),
+                PresetOption(stringResource(R.string.layout_row_change_focus_aligned), 1)
+            ),
+            onSelected = { choice -> onEvent(LayoutSettingsEvent.SetAlignedRowsEnabled(choice == 1)) }
+        )
     }
     if (uiState.selectedLayout != HomeLayout.MODERN) {
         SettingsToggleRow(

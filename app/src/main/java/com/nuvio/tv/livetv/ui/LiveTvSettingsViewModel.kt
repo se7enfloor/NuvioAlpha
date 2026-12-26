@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -180,8 +181,28 @@ class LiveTvSettingsViewModel @Inject constructor(
      * its movies and series are re-imported straight away (and Live TV isn't touched).
      */
     fun updatePlaylistNow(source: PlaylistSource) = viewModelScope.launch {
-        repository.updatePlaylist(source)
+        _updating.update { it + source.id }
+        try {
+            repository.updatePlaylist(source)
+            kotlinx.coroutines.withTimeoutOrNull(3_000) { repository.status.first { it.loading } }
+            // Done once it is stored (the guide may still be loading), or when nothing is left running.
+            kotlinx.coroutines.withTimeoutOrNull(300_000) {
+                kotlinx.coroutines.flow.combine(prefs.playlists, repository.status) { list, status ->
+                    !status.loading || list.firstOrNull { it.id == source.id }?.lastUpdatedMs != source.lastUpdatedMs
+                }.first { it }
+            }
+        } finally {
+            _updating.update { it - source.id }
+        }
     }
+
+    private val _updating = kotlinx.coroutines.flow.MutableStateFlow(emptySet<String>())
+
+    /** Playlists being downloaded because "Update" was pressed on them. */
+    val updatingPlaylists: StateFlow<Set<String>> = _updating
+
+    val activeProfileId: StateFlow<Int> = profileManager.activeProfileId
+
     fun removePlaylist(id: String) = viewModelScope.launch {
         repository.removePlaylist(id)
     }
@@ -256,7 +277,7 @@ class LiveTvSettingsViewModel @Inject constructor(
     fun channelLabel(key: String): String {
         // A copy spot's hidden entry is labelled by its original channel.
         val base = com.nuvio.tv.livetv.model.ChannelPlacement.baseKeyOf(key)
-        repository.channels.value.firstOrNull { it.key == base }?.let { return "${it.number}  ${it.name}" }
+        repository.channels.value.firstOrNull { it.key == base }?.let { return "${it.number} · ${it.name}" }
         return base.substringAfterLast('|').substringBefore('#')
     }
 

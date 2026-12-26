@@ -238,7 +238,11 @@ class PlayerRuntimeController(
     internal var currentVideoHeight: Int? = null
     internal var currentVideoBitrate: Int? = null
     @Volatile
-    internal var currentStreamUrl: String
+    internal var currentStreamUrl: String = ""
+        set(value) {
+            field = value
+            com.nuvio.tv.data.iptv.XtreamVodRepository.playerOpened(value)
+        }
     internal var reportedServerUrl: String? = null
     internal var serverAudioChosenByUser = false
     internal var currentStreamResponseHeaders: Map<String, String> = emptyMap()
@@ -340,6 +344,7 @@ class PlayerRuntimeController(
     // These are process wide, so without this the exited player stays reachable until the next one
     // replaces them; the identity checks keep a player that has already started from losing its own.
     private fun releaseProcessWideReferences() {
+        com.nuvio.tv.data.iptv.XtreamVodRepository.playerClosed(currentStreamUrl)
         if (PlayerMediaSourceFactory.vodCachePlayheadBytesProvider === vodCachePlayheadBytesProvider) {
             PlayerMediaSourceFactory.vodCachePlayheadBytesProvider = null
         }
@@ -663,6 +668,8 @@ class PlayerRuntimeController(
     internal var currentInternalPlayerEngine: InternalPlayerEngine = InternalPlayerEngine.EXOPLAYER
     internal var streamAutoPlayModeSetting: StreamAutoPlayMode = StreamAutoPlayMode.MANUAL
     internal var streamAutoPlayFallbackActive: Boolean = false
+    /** IPTV fork: the same for a provider copy, see [PlayerSettings.fallsBackFrom]. */
+    internal var iptvFallbackActive: Boolean = false
     internal var streamAutoPlayFallbackMaxSources: Int = PlayerSettings.DEFAULT_SOURCE_FALLBACK_MAX_SOURCES
     internal var streamAutoPlayFallbackStartupTimeoutSeconds: Int =
         PlayerSettings.DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS
@@ -962,6 +969,7 @@ class PlayerRuntimeController(
     }
 
     fun onCleared() {
+        com.nuvio.tv.data.iptv.XtreamVodRepository.playerClosed(currentStreamUrl)
         playerSession.close()
         stopServerPlayback()
         cancelStreamFallback()

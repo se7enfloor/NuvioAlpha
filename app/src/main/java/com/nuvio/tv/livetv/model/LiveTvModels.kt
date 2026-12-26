@@ -594,6 +594,8 @@ data class LiveTvSettings(
     val openLiveTvTab: String = "guide",
     /** Smaller info panel and preview at the top of the guide, so more channels fit. */
     val smallHeader: Boolean = false,
+    /** NuvioTV fork: larger info panel and preview; [smallHeader] wins when both are set. */
+    val largeHeader: Boolean = false,
     /** Full-screen picture size, using Nuvio's own modes (Fit, Crop, Stretch, Cinema Zoom, …). */
     val aspectMode: String = "ORIGINAL",
     /** Show one preferred feed per station in the guide and channel overlay. */

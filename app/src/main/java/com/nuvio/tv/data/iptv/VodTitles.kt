@@ -124,18 +124,66 @@ internal object VodTitles {
 
     private val TRAILING_EXTRA = setOf("uk", "us", "usa", "au", "aus", "ca", "nz", "ie", "gb", "de", "fr", "es", "it", "nl")
 
+    private val ACCENT = Regex("""\p{Mn}+""")
+
+    /** Accents taken off and the dotless ı written i: providers write "İşler" as "Isler" as often as not. */
+    private fun plainLetters(s: String): String {
+        if (s.all { it.code < 128 }) return s
+        return java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(ACCENT, "").replace('ı', 'i')
+    }
+
+    /**
+     * "Organize İşler: Karun Hazinesi", the way providers list a season with a name of its own as a series.
+     * Null for a season that is only numbered.
+     */
+    fun namedSeason(show: String, season: String?): String? =
+        season?.trim()?.takeIf { it.isNotEmpty() && it.none(Char::isDigit) }?.let { "$show: $it" }
+
     /**
      * The core of a title for loose matching: cleaned of provider tags, with a trailing year
      * or country tag dropped. "EN - Big Brother UK 2023" and "Big Brother (2023)" both
      * become "bigbrother" (the year is then compared separately).
      */
     fun coreKey(name: String): String {
-        val words = normalizeWords(displayTitle(name)).toMutableList()
+        val words = normalizeWords(plainLetters(displayTitle(name))).toMutableList()
         while (words.size > 1) {
             val last = words.last()
             if (last in TRAILING_EXTRA || YEAR_WORD.matches(last)) words.removeAt(words.lastIndex) else break
         }
         return words.joinToString("")
+    }
+
+    private val ROUND_BRACKETS = Regex("""\(([^()]*)\)""")
+    private val BETWEEN_NAMES = Regex("""\s+/\s+""")
+    private val VERSION_NOTE = Regex("""dublaj|altyaz|turkce|seslendirme""")
+
+    /** The names a provider gave a title at once: "Name (Other name)", "Name / Other name". */
+    private class Names(val main: List<String>, val inBrackets: List<String>)
+
+    private fun namesIn(name: String): Names? {
+        if ('(' !in name && '/' !in name) return null
+        val title = displayTitle(name)
+        val bracketed = ROUND_BRACKETS.findAll(title).map { coreKey(it.groupValues[1]) }.filter { it.isNotEmpty() }.toList()
+        val main = title.replace(ROUND_BRACKETS, " ").split(BETWEEN_NAMES).map { coreKey(it) }.filter { it.length >= 2 }
+        return if (main.isEmpty() || (main.size == 1 && bracketed.isEmpty())) null else Names(main, bracketed)
+    }
+
+    /**
+     * Every core a provider title is found by: the whole, and each name when it holds more than one.
+     * "Harry Potter ve Felsefe Taşı (Harry Potter)" is also found without what is in brackets,
+     * never by the brackets alone. What is found is still to pass [isNamedAs].
+     */
+    fun coreKeys(name: String): List<String> =
+        (listOf(coreKey(name)) + namesIn(name)?.main.orEmpty()).distinct()
+
+    /**
+     * Whether a provider title found by one of its names is the title called [cores]. With no [year] to tell
+     * them apart, its other names have to be the title's too: "Dune (Part Two)" is not "Dune".
+     */
+    fun isNamedAs(name: String, year: Int?, cores: Collection<String>): Boolean {
+        if (year != null || coreKey(name) in cores) return true
+        val names = namesIn(name) ?: return true
+        return (names.main + names.inBrackets).all { it in cores || VERSION_NOTE.containsMatchIn(it) }
     }
 
     /** A year in a provider title ("Big Brother UK 2023"), if any. */

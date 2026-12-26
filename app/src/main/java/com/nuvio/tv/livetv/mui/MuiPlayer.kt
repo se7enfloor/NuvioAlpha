@@ -398,7 +398,7 @@ internal fun MuiPlayer(
                     focusIndex = list.indexOfFirst { it.key == channel?.key }.coerceAtLeast(0),
                     items = list.map { c ->
                         val p = programs[c.key]?.firstOrNull { now >= it.startMs && now < it.stopMs }
-                        MuiItem("${c.number}  ${c.name}", hint = p?.title, logo = c.logo, selected = c.key == channel?.key) {
+                        MuiItem("${c.number} · ${c.name}", hint = p?.title, logo = c.logo, selected = c.key == channel?.key) {
                             vm.preview(c); panel = MuiPanel.NONE; barTick++
                         }
                     },
@@ -717,7 +717,7 @@ private fun BarHeader(
 private fun ChannelName(channel: LiveChannel?, modifier: Modifier) {
     Column(modifier) {
         Icon(Icons.Filled.KeyboardArrowUp, null, tint = Mui.Dim, modifier = Modifier.padding(start = 6.dp).size(24.dp))
-        MuiText(if (channel != null) "${channel.number} ${channel.name}" else "", size = 26, weight = FontWeight.SemiBold, maxLines = 1)
+        MuiText(if (channel != null) "${channel.number} · ${channel.name}" else "", size = 26, weight = FontWeight.SemiBold, maxLines = 1)
         Icon(Icons.Filled.KeyboardArrowDown, null, tint = Mui.Dim, modifier = Modifier.padding(start = 6.dp).size(24.dp))
     }
 }

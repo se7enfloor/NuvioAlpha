@@ -31,7 +31,12 @@ import com.nuvio.tv.data.local.WatchProgressPreferences
 import com.nuvio.tv.data.repository.AddonRepositoryImpl
 import com.nuvio.tv.data.repository.LibraryRepositoryImpl
 import com.nuvio.tv.data.repository.WatchProgressRepositoryImpl
+import com.nuvio.tv.data.remote.supabase.AvatarCatalogItem
+import com.nuvio.tv.data.remote.supabase.AvatarRepository
 import com.nuvio.tv.domain.model.AuthState
+import com.nuvio.tv.data.repository.MemberAccessRepository
+import com.nuvio.tv.domain.model.CosmeticEntitlement
+import com.nuvio.tv.domain.model.UserProfile
 import com.nuvio.tv.domain.model.ServerConfiguration
 import com.nuvio.tv.domain.repository.SyncRepository
 import io.github.jan.supabase.postgrest.Postgrest
@@ -41,8 +46,13 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -80,10 +90,13 @@ class AccountViewModel @Inject constructor(
     private val postgrest: Postgrest,
     private val profileManager: ProfileManager,
     private val serverConfiguration: ServerConfiguration,
+    private val avatarRepository: AvatarRepository,
+    private val memberAccessRepository: MemberAccessRepository,
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: Context
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AccountUiState())
+    private val avatarCatalog = MutableStateFlow<List<AvatarCatalogItem>>(emptyList())
     val uiState: StateFlow<AccountUiState> = _uiState.asStateFlow()
     private var qrLoginPollJob: Job? = null
     private var activeQrLoginTraceId: Long? = null
@@ -95,7 +108,8 @@ class AccountViewModel @Inject constructor(
 
     init {
         observeAuthState()
-        observeProfileNames()
+        observeProfileLooks()
+        loadAvatarCatalog()
     }
 
     private fun observeAuthState() {
@@ -118,15 +132,40 @@ class AccountViewModel @Inject constructor(
         }
     }
 
-    private fun observeProfileNames() {
+    private fun loadAvatarCatalog() {
         viewModelScope.launch {
-            profileManager.profiles.collect { profiles ->
+            memberAccessRepository.access
+                .map { it.entitlements.includes(CosmeticEntitlement.PROFILE_AVATARS) }
+                .distinctUntilChanged()
+                .collectLatest { hasAccess ->
+                    try {
+                        avatarCatalog.value = withContext(Dispatchers.IO) { avatarRepository.getAvatarCatalog(hasAccess) }
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        Log.w(TAG, "Unable to load avatar catalog", error)
+                    }
+                }
+        }
+    }
+
+    private fun avatarImageUrlOf(profile: UserProfile, catalog: List<AvatarCatalogItem>): String? =
+        profile.avatarUrl?.takeIf { it.isNotBlank() }
+            ?: profile.avatarId?.let { avatarRepository.getAvatarImageUrl(it, catalog) }
+
+    private fun observeProfileLooks() {
+        viewModelScope.launch {
+            combine(profileManager.profiles, avatarCatalog, ::Pair).collect { (profiles, catalog) ->
                 val current = _uiState.value.syncOverview ?: return@collect
                 val updated = current.copy(
                     perProfile = current.perProfile.map { stat ->
                         val local = profiles.firstOrNull { it.id == stat.profileId }
                         if (local != null) {
-                            stat.copy(profileName = local.name, avatarColorHex = local.avatarColorHex)
+                            stat.copy(
+                                profileName = local.name,
+                                avatarColorHex = local.avatarColorHex,
+                                avatarImageUrl = avatarImageUrlOf(local, catalog)
+                            )
                         } else stat
                     }
                 )
@@ -501,6 +540,7 @@ class AccountViewModel @Inject constructor(
                         profileName = local?.name ?: remote?.name
                             ?: context.getString(com.nuvio.tv.R.string.profile_default_name, pid),
                         avatarColorHex = local?.avatarColorHex ?: remote?.color ?: "#1E88E5",
+                        avatarImageUrl = local?.let { avatarImageUrlOf(it, avatarCatalog.value) },
                         addons = response.addons[pidStr] ?: 0,
                         plugins = response.plugins[pidStr] ?: 0,
                         library = response.libraryItems[pidStr] ?: 0,

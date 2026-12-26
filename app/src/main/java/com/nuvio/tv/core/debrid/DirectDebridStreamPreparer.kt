@@ -99,6 +99,7 @@ class DirectDebridStreamPreparer @Inject constructor(
             installedAddonNames = installedAddonNames,
             selectedAddons = playerSettings.streamAutoPlaySelectedAddons,
             selectedPlugins = playerSettings.streamAutoPlaySelectedPlugins,
+            iptvAllowed = playerSettings.streamAutoPlayIptvAllowed,
             isEpisode = isEpisode,
             runtimeMinutes = runtimeMinutes
         )

@@ -14,10 +14,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Box
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -28,6 +33,7 @@ import coil3.size.Size
 import coil3.transform.Transformation
 import com.nuvio.tv.ui.util.StackBlur
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -91,9 +97,41 @@ internal fun SpotlightShade(
     )
 }
 
+private const val LOGO_SHADE_ALPHA = 0.5f
+private val LOGO_SHADE_STOPS = Array(9) { i ->
+    val t = i / 8f
+    t to Color.Black.copy(alpha = LOGO_SHADE_ALPHA * (1f - t * t) * (1f - t * t))
+}
+
+/**
+ * A soft dark oval behind a spotlight card's title logo, so it reads on bright art. It follows the
+ * logo as drawn: fitted into this box and standing on its floor. [aspect] is the logo's width / height,
+ * null until it has loaded. One gradient, no blur. Goes after the box's padding.
+ */
+internal fun Modifier.spotlightLogoShade(aspect: Float?): Modifier =
+    if (aspect == null) this else drawWithCache {
+        val logoWidth = min(size.width, size.height * aspect)
+        val logoHeight = logoWidth / aspect
+        val radiusX = logoWidth * 0.65f + 8.dp.toPx()
+        val radiusY = logoHeight * 0.75f + 12.dp.toPx()
+        val center = Offset(size.width / 2f, size.height - logoHeight / 2f)
+        val oval = if (radiusX > 0f && radiusY > 0f) {
+            Brush.radialGradient(colorStops = LOGO_SHADE_STOPS, center = center, radius = radiusX)
+        } else {
+            null
+        }
+        onDrawBehind {
+            if (oval != null) {
+                scale(scaleX = 1f, scaleY = radiusY / radiusX, pivot = center) {
+                    drawCircle(brush = oval, radius = radiusX, center = center)
+                }
+            }
+        }
+    }
+
 /** Turns card art into the see-through overlay [SpotlightShade] draws over the sharp art. */
 private class SpotlightShadeTransformation(private val biasX: Float, private val biasY: Float) : Transformation() {
-    override val cacheKey: String = "spotlight_shade_v3_${biasX}_$biasY"
+    override val cacheKey: String = "spotlight_shade_v4_${biasX}_$biasY"
 
     override suspend fun transform(input: Bitmap, size: Size): Bitmap {
         val w = SHADE_WIDTH
@@ -159,8 +197,9 @@ internal object SpotlightShadeColors {
         val darkness = darknessFor(r, g, b)
         for (y in 0 until h) {
             val pos = (y + 0.5f) / h
-            val blur = MAX_BLUR * ramp(pos, 0.60f, 0.82f)
-            val dark = darkness * ramp(pos, 0.54f, 0.76f) + 0.06f * ramp(pos, 0.76f, 1f)
+            // Long eased ramps: faint behind the logo (its floor is at about 0.855), full under the facts.
+            val blur = MAX_BLUR * easedRamp(pos, 0.70f, 1f)
+            val dark = darkness * easedRamp(pos, 0.58f, 0.95f) + 0.06f * ramp(pos, 0.90f, 1f)
             val alpha = 1f - (1f - blur) * (1f - dark)
             // The dark tone lies over the blurred art; both are merged into one see-through colour.
             val tintShare = if (alpha > 0f) dark / alpha else 0f
@@ -178,6 +217,12 @@ internal object SpotlightShadeColors {
     }
 
     private fun ramp(value: Float, from: Float, to: Float) = ((value - from) / (to - from)).coerceIn(0f, 1f)
+
+    /** Like [ramp], but starts and ends without a visible edge. */
+    private fun easedRamp(value: Float, from: Float, to: Float): Float {
+        val t = ramp(value, from, to)
+        return t * t * t * (t * (6f * t - 15f) + 10f)
+    }
 
     private fun linear(channel: Float): Float {
         val c = channel / 255f

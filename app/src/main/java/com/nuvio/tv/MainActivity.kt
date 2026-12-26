@@ -118,6 +118,7 @@ import com.nuvio.tv.ui.screens.ambient.AmbientModeHost
 import com.nuvio.tv.ui.screens.ambient.LocalAmbientIdleController
 import com.nuvio.tv.ui.components.LaunchAnimation
 import com.nuvio.tv.ui.components.LaunchAnimationState
+import com.nuvio.tv.ui.components.LaunchAnimationStyle
 import com.nuvio.tv.ui.components.LocalStartupLoadingState
 import com.nuvio.tv.ui.components.LocalStartupSplashEnabled
 import com.nuvio.tv.ui.components.StartupLoadingState
@@ -484,7 +485,11 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
         if (isFreshLaunch && launchContentId == null && animationRes != 0 &&
             intent?.action != Intent.ACTION_VIEW && intent?.data == null
         ) {
-            launchAnimation = LaunchAnimationState(animationRes, iconRes)
+            // NuvioTV fork: neon açılış seçiliyse hazırlığı, arayüz kurulurken yan iş parçacığında sürer.
+            val neon = LaunchAnimationStyle.createNeonPlayer(this, iconRes)
+            launchAnimation = LaunchAnimationState(
+                animationRes, iconRes, neon, LaunchAnimationStyle.createSound(this, neon != null)
+            )
             splashScreen.setOnExitAnimationListener { it.remove() }
         }
         val launchContentType = intent?.getStringExtra("contentType")
@@ -537,7 +542,11 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
             val motionScale = rememberCoroutineScope().coroutineContext[MotionDurationScale]
             val intro = launchAnimation?.takeIf { startupSplashEnabled && motionScale?.scaleFactor != 0f }
             LaunchedEffect(intro) {
-                if (intro == null) launchAnimation?.playing = false
+                if (intro == null) {
+                    launchAnimation?.playing = false
+                    launchAnimation?.neon?.release()
+                    launchAnimation?.sound?.release()
+                }
             }
             val startupLoadingState = remember(activeProfileId, startupSession) { StartupLoadingState() }
             var postStartupReady by remember { mutableStateOf(false) }
@@ -762,11 +771,17 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
             val wideHeroEnabled by key(activeProfileId) {
                 layoutPreferenceDataStore.wideHeroEnabled
             }.collectAsState(initial = true)
+            val heroGrowEnabled by key(activeProfileId) {
+                layoutPreferenceDataStore.heroGrowEnabled
+            }.collectAsState(initial = true)
             val quickRowsEnabled by key(activeProfileId) {
                 layoutPreferenceDataStore.quickRowsEnabled
             }.collectAsState(initial = false)
-            LaunchedEffect(wideHeroEnabled, quickRowsEnabled) {
-                com.nuvio.tv.ui.theme.UiEffects.updateHome(wideHeroEnabled, quickRowsEnabled)
+            val alignedRowsEnabled by key(activeProfileId) {
+                layoutPreferenceDataStore.alignedRowsEnabled
+            }.collectAsState(initial = false)
+            LaunchedEffect(wideHeroEnabled, heroGrowEnabled, quickRowsEnabled, alignedRowsEnabled) {
+                com.nuvio.tv.ui.theme.UiEffects.updateHome(wideHeroEnabled, heroGrowEnabled, quickRowsEnabled, alignedRowsEnabled)
             }
             val glassTone by key(activeProfileId) {
                 themeDataStore.glassTone
@@ -1818,11 +1833,13 @@ open class MainActivity : ComponentActivity(), com.nuvio.tv.remote.RemoteInputOw
     override fun onStop() {
         externalPlaybackTracker.onExternalPlayerCoveredApp()
         super.onStop()
+        launchAnimation?.sound?.release()
         startupSyncService.stopPeriodicSurfacePulls()
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        launchAnimation?.neon?.release()
         PluginRuntimeHooks.onActivityDestroy()
     }
 }
@@ -2966,7 +2983,7 @@ internal fun StartupSplashOverlay(
         label = "startupSplashAlpha"
     )
     val splashVisible by remember(showSplash) {
-        derivedStateOf { showSplash || animatedSplashAlpha.value > 0f }
+        derivedStateOf { showSplash || animatedSplashAlpha.value > 0f || intro?.neonLeaving == true }
     }
     LaunchedEffect(splashVisible, showSplash, startupDestination) {
         if (!splashVisible && !showSplash && startupDestination != StartupDestination.ProfileSelection) {
@@ -2978,7 +2995,9 @@ internal fun StartupSplashOverlay(
             alpha = if (showSplash) 1f else animatedSplashAlpha.value
         }
         val initialLaunch = remember { intro?.playing == true }
-        if (initialLaunch && intro != null) {
+        // The neon launch is over once it has left, even if a profile was picked meanwhile.
+        val neonDone = intro?.neon != null && !intro.neonLeaving && !intro.playing
+        if (initialLaunch && intro != null && !neonDone) {
             LaunchAnimation(intro, fadingOut = !showSplash, modifier = modifier)
             return
         }

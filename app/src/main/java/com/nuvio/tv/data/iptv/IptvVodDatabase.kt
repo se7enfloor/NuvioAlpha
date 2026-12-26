@@ -11,12 +11,14 @@ import javax.inject.Singleton
 
 /**
  * The Xtream logins' movie and series lists, for finding a provider copy of the title being
- * opened. Each title is kept with its cleaned "core" name ([VodTitles.coreKey]) and, when the
+ * opened. Each title is kept with its cleaned "core" name (a row for each of [VodTitles.coreKeys]) and, when the
  * provider sends it, its TMDB id.
+ *
+ * The version goes up with every change to [VodTitles.coreKeys]: the lists are then fetched again.
  */
 @Singleton
 class IptvVodDatabase @Inject constructor(@ApplicationContext context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "iptv_vod.db", null, 1) {
+    SQLiteOpenHelper(context.applicationContext, "iptv_vod.db", null, 3) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -72,16 +74,18 @@ class IptvVodDatabase @Inject constructor(@ApplicationContext context: Context) 
                 "INSERT INTO vod (acc, kind, id, name, core, year, tmdb, ext) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
             )
             val count = fill { e ->
-                insert.clearBindings()
-                insert.bindString(1, acc)
-                insert.bindLong(2, kind.ordinal.toLong())
-                insert.bindString(3, e.id)
-                insert.bindString(4, e.name)
-                insert.bindString(5, VodTitles.coreKey(e.name))
-                e.year?.let { insert.bindLong(6, it.toLong()) }
-                e.tmdbId?.let { insert.bindString(7, it) }
-                e.ext?.let { insert.bindString(8, it) }
-                insert.executeInsert()
+                for (core in VodTitles.coreKeys(e.name)) {
+                    insert.clearBindings()
+                    insert.bindString(1, acc)
+                    insert.bindLong(2, kind.ordinal.toLong())
+                    insert.bindString(3, e.id)
+                    insert.bindString(4, e.name)
+                    insert.bindString(5, core)
+                    e.year?.let { insert.bindLong(6, it.toLong()) }
+                    e.tmdbId?.let { insert.bindString(7, it) }
+                    e.ext?.let { insert.bindString(8, it) }
+                    insert.executeInsert()
+                }
             }
             db.insertWithOnConflict(
                 "src",

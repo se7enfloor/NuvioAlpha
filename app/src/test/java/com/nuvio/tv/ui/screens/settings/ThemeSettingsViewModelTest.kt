@@ -140,6 +140,9 @@ class ThemeSettingsViewModelTest {
             every { accentLogoFirst } returns flowOf(true)
             every { showClockEnabled } returns flowOf(true)
             every { pageTransitionsEnabled } returns flowOf(true)
+            every { wideHeroEnabled } returns flowOf(true)
+            every { heroGrowEnabled } returns flowOf(true)
+            every { quickRowsEnabled } returns flowOf(false)
         }
         return ThemeSettingsViewModel(store, members, icons, layout)
     }

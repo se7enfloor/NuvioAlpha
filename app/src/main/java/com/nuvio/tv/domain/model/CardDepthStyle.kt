@@ -13,8 +13,22 @@ enum class CardDepthSurface {
     TRAILERS
 }
 
+/** How the light moves over the focused card. */
+enum class CardLightStyle {
+    /** A soft beam from the bottom-left corner that stops in the middle (Nuvio Legacy). */
+    STAGE,
+
+    /** Light crossing a pane of glass from left to right, with a lit rim (Stremio Origin). */
+    GLASS;
+
+    companion object {
+        fun fromName(name: String?): CardLightStyle = entries.firstOrNull { it.name == name } ?: STAGE
+    }
+}
+
 data class CardDepthStyle(
     val enabled: Boolean = true,
+    val lightStyle: CardLightStyle = CardLightStyle.STAGE,
     val edgeStrength: Int = DEFAULT_CARD_DEPTH_EDGE_STRENGTH,
     val sheenStrength: Int = DEFAULT_CARD_DEPTH_SHEEN_STRENGTH,
     val edgeCoverage: Int = DEFAULT_CARD_DEPTH_EDGE_COVERAGE,

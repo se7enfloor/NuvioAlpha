@@ -24,13 +24,7 @@ import com.nuvio.tv.ui.theme.NuvioTheme
 fun PartySettingsContent(
     onOpen: () -> Unit,
     initialFocusRequester: FocusRequester? = null,
-    viewModel: PartyViewModel = hiltViewModel(),
 ) {
-    val state by viewModel.party.state.collectAsStateWithLifecycle()
-    val canUse by viewModel.party.canUse.collectAsStateWithLifecycle()
-    val party = state.party
-    val rowModifier = if (initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester) else Modifier
-
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md),
@@ -40,24 +34,40 @@ fun PartySettingsContent(
             subtitle = stringResource(R.string.party_settings_description),
         )
         SettingsGroupCard {
-            if (party != null) {
-                SettingsActionRow(
-                    title = party.media.displayTitle(),
-                    subtitle = stringResource(R.string.party_seats, party.members.size, party.maxMembers),
-                    value = formatPartyCode(party.code),
-                    onClick = onOpen,
-                    leadingIcon = Icons.Rounded.Groups,
-                    modifier = rowModifier,
-                )
-            } else {
-                SettingsActionRow(
-                    title = stringResource(R.string.party_join_title),
-                    subtitle = stringResource(if (canUse) R.string.party_join_description else R.string.party_sign_in_required),
-                    onClick = onOpen,
-                    leadingIcon = Icons.Rounded.Groups,
-                    modifier = rowModifier,
-                )
-            }
+            PartySettingsRow(
+                onOpen = onOpen,
+                modifier = if (initialFocusRequester != null) Modifier.focusRequester(initialFocusRequester) else Modifier,
+            )
         }
+    }
+}
+
+/** Joins a watch party, or shows the one this TV is in. */
+@Composable
+internal fun PartySettingsRow(
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: PartyViewModel = hiltViewModel(),
+) {
+    val state by viewModel.party.state.collectAsStateWithLifecycle()
+    val canUse by viewModel.party.canUse.collectAsStateWithLifecycle()
+    val party = state.party
+    if (party != null) {
+        SettingsActionRow(
+            title = party.media.displayTitle(),
+            subtitle = stringResource(R.string.party_seats, party.members.size, party.maxMembers),
+            value = formatPartyCode(party.code),
+            onClick = onOpen,
+            leadingIcon = Icons.Rounded.Groups,
+            modifier = modifier,
+        )
+    } else {
+        SettingsActionRow(
+            title = stringResource(R.string.party_join_title),
+            subtitle = stringResource(if (canUse) R.string.party_join_description else R.string.party_sign_in_required),
+            onClick = onOpen,
+            leadingIcon = Icons.Rounded.Groups,
+            modifier = modifier,
+        )
     }
 }

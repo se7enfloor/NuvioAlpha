@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
@@ -25,22 +28,17 @@ import com.nuvio.tv.core.server.DeviceIpAddress
 import com.nuvio.tv.core.server.IptvAccountServer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,129 +61,166 @@ import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.data.iptv.XtreamAccount
 import com.nuvio.tv.data.iptv.XtreamFailure
+import com.nuvio.tv.livetv.data.playlistOf
+import com.nuvio.tv.livetv.model.PlaylistSource
+import com.nuvio.tv.livetv.ui.LiveTvSettingsViewModel
 import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.screens.account.InputField
 import com.nuvio.tv.ui.theme.NuvioTheme
 import java.text.DateFormat
 import java.util.Date
 
-/** Opens Live TV's own settings page; provided by the navigation host. */
-val LocalOpenLiveTvSettings = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }
+/**
+ * What Settings › IPTV adds to Live TV's settings to make them one page. A login and the Live TV
+ * playlist made from it are one source here, with one window.
+ */
+internal class IptvPage(
+    /** The dialog open on the page, so the sources at the top can open Live TV's own ones. */
+    val dialog: MutableState<LiveDialog?>,
+    /** The login a playlist belongs to, or null for a playlist of its own (M3U, Stalker, add-on). */
+    val accountOf: (PlaylistSource) -> XtreamAccount?,
+    val onLoginEdited: (XtreamAccount, PlaylistSource) -> Unit,
+    /** Back from a playlist's options. */
+    val onBack: (PlaylistSource) -> Unit,
+    val items: LazyListScope.() -> Unit
+)
 
+/** Settings › IPTV: every source in one list, then movies and series, then Live TV's own settings. */
 @Composable
 fun IptvSettingsContent(
     viewModel: IptvSettingsViewModel = hiltViewModel(),
-    initialFocusRequester: FocusRequester? = null,
-    /** Canlı TV'nin kendi ayarları (listeler, rehber, kanal seçenekleri). */
-    onOpenLiveTvSettings: (() -> Unit)? = LocalOpenLiveTvSettings.current
+    liveTv: LiveTvSettingsViewModel = hiltViewModel(),
+    initialFocusRequester: FocusRequester? = null
 ) {
     val accounts by viewModel.accounts.collectAsStateWithLifecycle()
     val vodStatus by viewModel.vodStatus.collectAsStateWithLifecycle()
     val channelChoices by viewModel.choices.collectAsStateWithLifecycle()
+    val playlists by liveTv.playlists.collectAsStateWithLifecycle()
+    val playlistAccounts by liveTv.accounts.collectAsStateWithLifecycle()
+    val liveStatus by liveTv.status.collectAsStateWithLifecycle()
+    val updatingPlaylists by liveTv.updatingPlaylists.collectAsStateWithLifecycle()
+    val hiddenByProfile by liveTv.hiddenPlaylistsByProfile.collectAsStateWithLifecycle()
+    val activeProfile by liveTv.activeProfileId.collectAsStateWithLifecycle()
+    val pageDialog = remember { mutableStateOf<LiveDialog?>(null) }
+    var showAdd by remember { mutableStateOf(false) }
     var showSignIn by remember { mutableStateOf(false) }
     var openAccountId by remember { mutableStateOf<String?>(null) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SettingsDetailHeader(
-            title = stringResource(R.string.iptv_title),
-            subtitle = stringResource(R.string.iptv_settings_subtitle)
+    val context = LocalContext.current
+    val hidden = hiddenByProfile[activeProfile].orEmpty()
+    val sources = accounts.map { account ->
+        val playlist = playlists.playlistOf(account)
+        AccountSource(
+            account = account,
+            playlist = playlist,
+            channelsOn = playlist != null && playlist.liveEnabled && playlist.id !in hidden,
+            channelsUpdating = playlist != null && playlist.id in updatingPlaylists,
+            vod = vodStatus.byAccount[account.id],
+            vodUpdating = account.id in vodStatus.updating
         )
-        SettingsGroupCard(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            val listState = rememberLazyListState()
-            Box(modifier = Modifier.fillMaxSize()) {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = NuvioTheme.spacing.sm),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    itemsIndexed(accounts, key = { _, item -> item.id }) { index, account ->
-                        SettingsActionRow(
-                            title = account.name,
-                            subtitle = accountSummary(account),
-                            value = if (account.enabled) null else stringResource(R.string.iptv_account_disabled),
-                            leadingIcon = Icons.Default.LiveTv,
-                            onClick = { openAccountId = account.id },
-                            modifier = if (index == 0 && initialFocusRequester != null) {
-                                Modifier.focusRequester(initialFocusRequester)
-                            } else {
-                                Modifier
-                            }
-                        )
-                    }
-                    item(key = "iptv_add") {
-                        SettingsActionRow(
-                            title = stringResource(R.string.iptv_add_account),
-                            subtitle = stringResource(R.string.iptv_add_account_subtitle),
-                            leadingIcon = Icons.Default.Add,
-                            onClick = { showSignIn = true },
-                            modifier = if (accounts.isEmpty() && initialFocusRequester != null) {
-                                Modifier.focusRequester(initialFocusRequester)
-                            } else {
-                                Modifier
-                            }
-                        )
-                    }
-                    if (onOpenLiveTvSettings != null) {
-                        item(key = "iptv_live_tv_settings") {
+    }
+    val accountPlaylists = sources.mapNotNull { source -> source.playlist?.let { it.id to source.account } }.toMap()
+    val otherPlaylists = playlists.filter { it.id !in accountPlaylists }
+    val startModifier = initialFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier
+
+    LiveTvSettingsContent(
+        viewModel = liveTv,
+        iptv = IptvPage(
+            dialog = pageDialog,
+            accountOf = { accountPlaylists[it.id] },
+            onLoginEdited = viewModel::loginEdited,
+            onBack = { playlist -> openAccountId = accountPlaylists[playlist.id]?.id }
+        ) {
+            item(key = "iptv_sources") {
+                SettingsGroupCard(title = stringResource(R.string.iptv_sources_title)) {
+                    sources.forEachIndexed { index, source ->
+                        androidx.compose.runtime.key(source.account.id) {
                             SettingsActionRow(
-                                title = stringResource(R.string.iptv_settings_live_tv),
-                                subtitle = stringResource(R.string.iptv_settings_playlists_tv_guide_and_channel_options),
+                                title = source.account.name,
+                                subtitle = source.summary(),
+                                value = stringResource(if (source.used) R.string.iptv_settings_on else R.string.iptv_account_disabled),
                                 leadingIcon = Icons.Default.LiveTv,
-                                onClick = onOpenLiveTvSettings
+                                onClick = { openAccountId = source.account.id },
+                                modifier = if (index == 0) startModifier else Modifier
                             )
                         }
                     }
-                    if (accounts.any { it.enabled }) {
-                        item(key = "iptv_vod_status") {
-                            SettingsActionRow(
-                                title = stringResource(R.string.iptv_vod_title),
-                                subtitle = when {
-                                    vodStatus.importing -> stringResource(R.string.iptv_vod_importing)
-                                    vodStatus.failure != null && vodStatus.movies + vodStatus.series == 0 ->
-                                        vodStatus.failure!!.message()
-                                    vodStatus.lastUpdatedMs > 0L ->
-                                        stringResource(R.string.iptv_vod_counts_short, vodStatus.movies, vodStatus.series) +
-                                            " · " + updatedAtLabel(LocalContext.current, vodStatus.lastUpdatedMs)
-                                    else -> stringResource(R.string.iptv_vod_counts, vodStatus.movies, vodStatus.series)
-                                },
-                                value = stringResource(R.string.iptv_vod_refresh),
-                                leadingIcon = Icons.Default.Movie,
-                                enabled = !vodStatus.importing,
-                                onClick = { viewModel.refreshVod() }
+                    otherPlaylists.forEachIndexed { index, playlist ->
+                        androidx.compose.runtime.key(playlist.id) {
+                            PlaylistSourceRow(
+                                pl = playlist,
+                                account = playlistAccounts[playlist.id],
+                                onClick = { pageDialog.value = LiveDialog.PlaylistActions(playlist) },
+                                modifier = if (index == 0 && sources.isEmpty()) startModifier else Modifier,
+                                subtitlePrefix = if (playlist.hasCatalog || playlist.isAddon) "" else "M3U · "
                             )
                         }
-                        item(key = "iptv_vod_in_streams") {
-                            SettingsToggleRow(
-                                title = stringResource(R.string.iptv_vod_in_streams),
-                                subtitle = stringResource(R.string.iptv_vod_in_streams_subtitle),
-                                checked = channelChoices.vodInStreams,
-                                onToggle = { viewModel.setVodInStreams(!channelChoices.vodInStreams) }
-                            )
-                        }
-                        if (channelChoices.vodInStreams) {
-                            item(key = "iptv_vod_position") {
-                                SettingsActionRow(
-                                    title = stringResource(R.string.iptv_vod_position),
-                                    subtitle = stringResource(R.string.iptv_vod_position_subtitle),
-                                    value = stringResource(
-                                        when (channelChoices.vodPosition) {
-                                            com.nuvio.tv.data.iptv.VodPosition.AFTER_FIRST -> R.string.iptv_vod_position_after_first
-                                            com.nuvio.tv.data.iptv.VodPosition.LAST -> R.string.iptv_vod_position_last
-                                            else -> R.string.iptv_vod_position_first
-                                        }
-                                    ),
-                                    onClick = { viewModel.cycleVodPosition() }
-                                )
+                    }
+                    SettingsActionRow(
+                        title = stringResource(R.string.iptv_add_source),
+                        subtitle = stringResource(R.string.iptv_add_source_subtitle),
+                        leadingIcon = Icons.Default.Add,
+                        onClick = { showAdd = true },
+                        modifier = if (sources.isEmpty() && otherPlaylists.isEmpty()) startModifier else Modifier
+                    )
+                    if (sources.isNotEmpty() || otherPlaylists.isNotEmpty()) {
+                        val updating = liveStatus.loading || vodStatus.updating.isNotEmpty()
+                        val last = maxOf(vodStatus.lastUpdatedMs, playlists.maxOfOrNull { it.lastUpdatedMs } ?: 0L)
+                        SettingsActionRow(
+                            title = stringResource(R.string.iptv_update_all),
+                            subtitle = when {
+                                updating -> stringResource(R.string.iptv_settings_updating)
+                                last > 0L -> updatedAtLabel(context, last)
+                                else -> stringResource(R.string.iptv_update_all_subtitle)
+                            },
+                            leadingIcon = Icons.Default.Refresh,
+                            onClick = {
+                                if (!updating) {
+                                    liveTv.refreshAll()
+                                    viewModel.refreshVod()
+                                }
                             }
+                        )
+                    }
+                }
+            }
+            if (accounts.any { it.enabled }) {
+                item(key = "iptv_vod") {
+                    SettingsGroupCard(title = stringResource(R.string.iptv_vod_title)) {
+                        SettingsToggleRow(
+                            title = stringResource(R.string.iptv_vod_in_streams),
+                            subtitle = stringResource(R.string.iptv_vod_in_streams_subtitle),
+                            checked = channelChoices.vodInStreams,
+                            onToggle = { viewModel.setVodInStreams(!channelChoices.vodInStreams) }
+                        )
+                        if (channelChoices.vodInStreams) {
+                            SettingsActionRow(
+                                title = stringResource(R.string.iptv_vod_position),
+                                subtitle = stringResource(R.string.iptv_vod_position_subtitle),
+                                value = stringResource(
+                                    when (channelChoices.vodPosition) {
+                                        com.nuvio.tv.data.iptv.VodPosition.AFTER_FIRST -> R.string.iptv_vod_position_after_first
+                                        com.nuvio.tv.data.iptv.VodPosition.LAST -> R.string.iptv_vod_position_last
+                                        com.nuvio.tv.data.iptv.VodPosition.FIRST -> R.string.iptv_vod_position_first
+                                        else -> R.string.iptv_vod_position_by_resolution
+                                    }
+                                ),
+                                onClick = { viewModel.cycleVodPosition() }
+                            )
                         }
                     }
                 }
-                SettingsVerticalScrollIndicators(state = listState)
             }
         }
-    }
+    )
 
+    if (showAdd) {
+        AddSourceDialog(
+            onDismiss = { showAdd = false },
+            onXtream = { showAdd = false; showSignIn = true },
+            onLiveTv = { showAdd = false; pageDialog.value = it }
+        )
+    }
     if (showSignIn) {
         IptvSignInDialog(
             viewModel = viewModel,
@@ -193,97 +228,248 @@ fun IptvSettingsContent(
             onDismiss = { showSignIn = false }
         )
     }
-    accounts.firstOrNull { it.id == openAccountId }?.let { account ->
+    sources.firstOrNull { it.account.id == openAccountId }?.let { source ->
         IptvAccountDialog(
-            account = account,
+            source = source,
             viewModel = viewModel,
+            onUpdate = {
+                if (!source.updating) {
+                    if (source.channelsOn) source.playlist?.let { liveTv.updatePlaylistNow(it) }
+                    if (source.account.enabled) viewModel.refreshVod(source.account.id)
+                }
+            },
+            onMore = { playlist ->
+                openAccountId = null
+                pageDialog.value = LiveDialog.PlaylistActions(playlist)
+            },
             onDismiss = { openAccountId = null }
         )
     }
 }
 
-/** The provider's server (no login in it), or the last error. */
+/** A login with everything that comes from it: its channels (a Live TV playlist), movies and series. */
+private class AccountSource(
+    val account: XtreamAccount,
+    val playlist: PlaylistSource?,
+    val channelsOn: Boolean,
+    val channelsUpdating: Boolean,
+    val vod: com.nuvio.tv.data.iptv.VodAccountStatus?,
+    val vodUpdating: Boolean
+) {
+    val used: Boolean get() = account.enabled || channelsOn
+    val updating: Boolean get() = channelsUpdating || vodUpdating
+
+    /** The newest download of what is turned on. */
+    val lastUpdatedMs: Long
+        get() = maxOf(
+            playlist?.lastUpdatedMs?.takeIf { channelsOn } ?: 0L,
+            vod?.lastUpdatedMs?.takeIf { account.enabled } ?: 0L
+        )
+}
+
+/** "Xtream · 2.400 kanal · 12.000 film · 3.100 dizi · 26.12.2026 21:43", or what is going on or wrong. */
 @Composable
-private fun accountSummary(account: XtreamAccount): String {
-    account.lastError?.let { name ->
-        runCatching { XtreamFailure.valueOf(name) }.getOrNull()?.let { return it.message() }
+private fun AccountSource.summary(): String {
+    val parts = mutableListOf("Xtream")
+    if (updating) {
+        parts += stringResource(R.string.iptv_settings_updating)
+    } else {
+        if (channelsOn && playlist != null) {
+            parts += if (playlist.lastError != null && playlist.channelCount == 0) stringResource(R.string.iptv_settings_error_1_s, playlist.lastError)
+            else stringResource(R.string.iptv_count_channels, grouped(playlist.channelCount))
+        }
+        if (account.enabled && vod != null) parts += vodText(vod)
+        if (lastUpdatedMs > 0L) parts += updatedAtTime(LocalContext.current, lastUpdatedMs)
     }
-    return account.base()
+    return parts.joinToString(" · ")
 }
 
 @Composable
+private fun vodText(vod: com.nuvio.tv.data.iptv.VodAccountStatus): String =
+    if (vod.failure != null && vod.movies + vod.series == 0) vod.failure.message()
+    else stringResource(R.string.iptv_count_movies, grouped(vod.movies)) + " · " +
+        stringResource(R.string.iptv_count_series, grouped(vod.series))
+
+/** What went wrong with the last update, else what an update brings. */
+@Composable
+private fun AccountSource.updateText(): String = when {
+    updating -> stringResource(R.string.iptv_settings_updating)
+    channelsOn && playlist?.lastError != null -> stringResource(R.string.iptv_settings_error_1_s, playlist.lastError)
+    account.enabled && vod?.failure != null -> vod.failure.message()
+    else -> stringResource(R.string.iptv_source_xtream_subtitle)
+}
+
+@Composable
+private fun grouped(count: Int): String =
+    java.text.NumberFormat.getIntegerInstance(LocalContext.current.settingsLocale).format(count)
+
+@Composable
+private fun AddSourceDialog(
+    onDismiss: () -> Unit,
+    onXtream: () -> Unit,
+    onLiveTv: (LiveDialog) -> Unit
+) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(80)
+        runCatching { first.requestFocus() }
+    }
+    NuvioDialog(
+        onDismiss = onDismiss,
+        title = stringResource(R.string.iptv_add_source),
+        subtitle = stringResource(R.string.iptv_add_source_prompt),
+        width = 560.dp
+    ) {
+        Column(
+            modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
+        ) {
+            SettingsActionRow(
+                title = stringResource(R.string.iptv_source_xtream),
+                subtitle = stringResource(R.string.iptv_source_xtream_subtitle),
+                onClick = onXtream,
+                modifier = Modifier.focusRequester(first)
+            )
+            SettingsActionRow(
+                title = stringResource(R.string.iptv_settings_add_m3u_playlist),
+                subtitle = stringResource(R.string.iptv_settings_a_channel_list_from_the_m3u_link_your),
+                onClick = { onLiveTv(LiveDialog.AddM3u) }
+            )
+            SettingsActionRow(
+                title = stringResource(R.string.iptv_settings_add_stalker_ministra_portal),
+                subtitle = stringResource(R.string.iptv_settings_use_the_portal_url_and_mac_address_supplied),
+                onClick = { onLiveTv(LiveDialog.AddStalker) }
+            )
+            SettingsActionRow(
+                title = stringResource(R.string.iptv_addon_add_title),
+                subtitle = stringResource(R.string.iptv_addon_add_subtitle),
+                onClick = { onLiveTv(LiveDialog.AddFromAddon) }
+            )
+        }
+    }
+}
+
+/** Everything about one login: its update (channels, movies and series at once), its switch, name and stream format. */
+@Composable
 private fun IptvAccountDialog(
-    account: XtreamAccount,
+    source: AccountSource,
     viewModel: IptvSettingsViewModel,
+    onUpdate: () -> Unit,
+    /** The playlist's other options: login, channel list, guides, shifts, order. */
+    onMore: (PlaylistSource) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val account = source.account
+    val playlist = source.playlist
     val status by viewModel.status.collectAsStateWithLifecycle()
-    LaunchedEffect(account.id) { viewModel.checkStatus(account.id) }
-    // NuvioTV fork: hesap adı (kaynak listesinde “📡 Ad” olarak görünür). Bitti’ye basınca ya da pencere
-    // kapanınca kaydedilir; boş bırakılırsa sunucunun adına döner.
+    LaunchedEffect(account.id, account.password) { viewModel.checkStatus(account.id) }
+    // Hesap adı (kaynak listesinde “📡 Ad” olarak görünür). Bitti’ye basınca ya da pencere kapanınca
+    // kaydedilir; boş bırakılırsa sunucunun adına döner.
     var name by remember(account.id) { mutableStateOf(account.name) }
-    val saveName = { if (name.trim() != account.name) viewModel.rename(account.id, name) }
+    val saveName = { if (name.trim() != account.name) viewModel.rename(account, name) }
     val close = { saveName(); onDismiss() }
+    var confirmRemove by remember { mutableStateOf(false) }
 
+    if (confirmRemove) {
+        ConfirmDeleteDialog(
+            title = stringResource(R.string.iptv_remove_title),
+            message = stringResource(R.string.iptv_remove_message, account.name),
+            onDismiss = { confirmRemove = false },
+            onConfirm = {
+                viewModel.remove(account)
+                onDismiss()
+            },
+            confirmLabel = stringResource(R.string.iptv_sign_out)
+        )
+        return
+    }
+
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(80)
+        runCatching { first.requestFocus() }
+    }
+    // An account that is turned off has nothing to update: its switch comes first.
+    val startsOnUpdate = remember { source.used }
     NuvioDialog(
         onDismiss = close,
         title = account.name,
-        subtitle = account.displayServer(),
+        subtitle = "${account.displayServer()} · ${statusSubtitle(status)}",
         width = 640.dp
     ) {
-        IptvField(label = stringResource(R.string.iptv_account_name)) {
-            InputField(
-                value = name,
-                onValueChange = { name = it },
-                placeholder = account.host(),
-                imeAction = ImeAction.Done,
-                onImeAction = { saveName() },
-                modifier = Modifier.fillMaxWidth()
+        // The rows scroll, so the buttons always stay whole at the bottom.
+        Column(
+            modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)
+        ) {
+            if (source.used) {
+                SettingsActionRow(
+                    title = stringResource(R.string.iptv_account_update),
+                    subtitle = source.updateText(),
+                    leadingIcon = Icons.Default.Refresh,
+                    onClick = onUpdate,
+                    modifier = if (startsOnUpdate) Modifier.focusRequester(first) else Modifier
+                )
+            }
+            SettingsToggleRow(
+                title = stringResource(R.string.iptv_enabled),
+                subtitle = stringResource(R.string.iptv_enabled_subtitle),
+                checked = source.used,
+                onToggle = { viewModel.setUsed(account, !source.used) },
+                modifier = if (startsOnUpdate) Modifier else Modifier.focusRequester(first)
             )
-        }
-        Text(
-            text = stringResource(R.string.iptv_account_name_subtitle),
-            style = MaterialTheme.typography.labelSmall,
-            color = NuvioTheme.colors.TextSecondary
-        )
-        Text(
-            text = "${stringResource(R.string.iptv_account_status)}: ${statusSubtitle(status)}",
-            style = MaterialTheme.typography.bodySmall,
-            color = if (status.error != null) NuvioTheme.colors.Error else NuvioTheme.colors.TextSecondary
-        )
-        SettingsToggleRow(
-            title = stringResource(R.string.iptv_enabled),
-            subtitle = stringResource(R.string.iptv_enabled_subtitle),
-            checked = account.enabled,
-            onToggle = { viewModel.setEnabled(account.id, !account.enabled) }
-        )
-        IptvField(label = stringResource(R.string.iptv_stream_format)) {
-            SettingsDialogActionRow(horizontalAlignment = Alignment.Start) {
-                listOf(
-                    "auto" to stringResource(R.string.iptv_stream_format_auto),
-                    "ts" to "TS",
-                    "m3u8" to "HLS"
-                ).forEach { (value, label) ->
-                    SettingsDialogActionButton(
-                        text = if (account.streamFormat == value) "✓ $label" else label,
-                        onClick = { viewModel.setStreamFormat(account.id, value) },
-                        primary = account.streamFormat == value
-                    )
+            if (playlist != null) {
+                SettingsActionRow(
+                    title = stringResource(R.string.iptv_account_more),
+                    subtitle = stringResource(R.string.iptv_account_more_subtitle),
+                    onClick = {
+                        saveName()
+                        onMore(playlist)
+                    }
+                )
+            }
+            IptvField(label = stringResource(R.string.iptv_account_name)) {
+                InputField(
+                    value = name,
+                    onValueChange = { name = it },
+                    placeholder = account.host(),
+                    imeAction = ImeAction.Done,
+                    onImeAction = { saveName() },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Text(
+                text = stringResource(R.string.iptv_account_name_subtitle),
+                style = MaterialTheme.typography.labelSmall,
+                color = NuvioTheme.colors.TextSecondary
+            )
+            if (playlist != null) {
+                IptvField(label = stringResource(R.string.iptv_stream_format)) {
+                    SettingsDialogActionRow(horizontalAlignment = Alignment.Start) {
+                        listOf(
+                            "auto" to stringResource(R.string.iptv_stream_format_auto),
+                            "ts" to "TS",
+                            "m3u8" to "HLS"
+                        ).forEach { (value, label) ->
+                            val on = playlist.streamFormat == value
+                            SettingsDialogActionButton(
+                                text = if (on) "✓ $label" else label,
+                                onClick = { if (!on) viewModel.setStreamFormat(account, value) },
+                                primary = on
+                            )
+                        }
+                    }
                 }
+                Text(
+                    text = stringResource(R.string.iptv_stream_format_subtitle),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NuvioTheme.colors.TextSecondary
+                )
             }
         }
-        Text(
-            text = stringResource(R.string.iptv_stream_format_subtitle),
-            style = MaterialTheme.typography.labelSmall,
-            color = NuvioTheme.colors.TextSecondary
-        )
         SettingsDialogActionRow {
             SettingsDialogActionButton(
                 text = stringResource(R.string.iptv_sign_out),
-                onClick = {
-                    viewModel.remove(account.id)
-                    onDismiss()
-                }
+                onClick = { confirmRemove = true }
             )
             SettingsDialogActionButton(
                 text = stringResource(R.string.action_close),
@@ -379,6 +565,11 @@ private fun IptvSignInDialog(
         subtitle = stringResource(R.string.iptv_sign_in_subtitle),
         width = 640.dp
     ) {
+        // The fields scroll, so the buttons always stay whole at the bottom.
+        Column(
+            modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.lg)
+        ) {
         if (!phoneMode) {
         IptvField(label = stringResource(R.string.servers_address)) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -469,6 +660,7 @@ private fun IptvSignInDialog(
             }
         }
 
+        }
         state.error?.let { failure ->
             Text(
                 text = failure.message(),

@@ -196,11 +196,15 @@ fun LiveTvPlayerScreen(
     val videoQualities = remember(playback.channelKey, playback.videoHeight) {
         if (isVideoPlaying) runCatching { viewModel.playback.videoQualityOptions() }.getOrDefault(emptyList()) else emptyList()
     }
-    val current: LiveChannel? = remember(ui.channels, displayList, playback.channelKey) {
+    val ownNumber by viewModel.playingOwnNumber.collectAsStateWithLifecycle()
+    val current: LiveChannel? = remember(ui.channels, displayList, playback.channelKey, ownNumber) {
         // The current group's list first: its numbers match the guide's (1, 2, 3… per group).
         playback.channelKey?.let { k ->
-            ui.channels.firstOrNull { it.key == k } ?: displayList.firstOrNull { it.key == k }
-                ?: viewModel.channelByKey(k)
+            ui.channels.firstOrNull { it.key == k }
+                // Opened from another group (Quick channels): its number in its own group.
+                ?: (displayList.firstOrNull { it.key == k } ?: viewModel.channelByKey(k))?.let { c ->
+                    ownNumber?.takeIf { it.first == k && it.second != c.number }?.let { c.copy(number = it.second) } ?: c
+                }
         }
             ?: viewModel.playback.playingChannel?.takeIf { it.key == playback.channelKey }
     }
@@ -1206,7 +1210,7 @@ fun LiveTvPlayerScreen(
                 dialog == PlayerDialog.NONE
         )
         // ---- channel surfing: the bar for the channel being looked at
-        val browseChannel = browseKey?.let { viewModel.channelByKey(it) }
+        val browseChannel = browseKey?.let { viewModel.shownChannel(it) }
         // Details (poster, description) once you stop on a channel, not for every step.
         var settledBrowseKey by remember { mutableStateOf<String?>(null) }
         LaunchedEffect(browseKey) {
@@ -2173,7 +2177,7 @@ private fun streamInfoRows(
     val v = exo?.videoFormat
     val a = exo?.audioFormat
     return buildList {
-        add(context.getString(R.string.iptv_manual_recording_channel) to "${channel.number}  ${channel.name}")
+        add(context.getString(R.string.iptv_manual_recording_channel) to "${channel.number} · ${channel.name}")
         v?.let { f ->
             if (f.width > 0) add(context.getString(R.string.stream_info_resolution) to "${f.width} × ${f.height}" + qualityName(f.height)?.let { "  ($it)" }.orEmpty())
             val size = exo?.videoSize ?: androidx.media3.common.VideoSize.UNKNOWN

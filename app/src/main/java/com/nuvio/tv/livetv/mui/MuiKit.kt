@@ -3,6 +3,7 @@
 
 package com.nuvio.tv.livetv.mui
 
+import coil3.request.transformations
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -818,7 +819,7 @@ internal fun MuiRoundButton(
  * will not load, the tile shows the channel's initials (or a TV when there is no name either).
  */
 @Composable
-internal fun MuiLogo(url: String?, height: Dp, modifier: Modifier = Modifier, wide: Float = 1f, name: String? = null) {
+internal fun MuiLogo(url: String?, height: Dp, modifier: Modifier = Modifier, wide: Float = 1f, name: String? = null, trim: Boolean = false) {
     var failed by remember(url) { mutableStateOf(false) }
     val ok = !url.isNullOrBlank() && !failed && !com.nuvio.tv.livetv.ui.DeadLogos.isDead(url)
     val isWide = wide > 1f
@@ -832,7 +833,7 @@ internal fun MuiLogo(url: String?, height: Dp, modifier: Modifier = Modifier, wi
             // One fixed small size, so the same decoded bitmap is shared by the list, the guide, the bars
             // and the prefetch below (cheap on memory, and a cache hit instead of a second download).
             // Wide slots load a wider copy so a wide logo stays sharp at its bigger size.
-            val request = remember(url, isWide) { logoRequest(ctx, url!!, isWide) }
+            val request = remember(url, isWide, trim) { logoRequest(ctx, url!!, isWide, trim) }
             AsyncImage(
                 model = request,
                 contentDescription = null,
@@ -854,8 +855,11 @@ internal fun MuiLogo(url: String?, height: Dp, modifier: Modifier = Modifier, wi
     }
 }
 
-private fun logoRequest(ctx: android.content.Context, url: String, wide: Boolean = false) =
-    coil3.request.ImageRequest.Builder(ctx).data(url).size(width = if (wide) 256 else 128, height = 128).build()
+/** [trim]: without the logo file's own empty edges. */
+private fun logoRequest(ctx: android.content.Context, url: String, wide: Boolean = false, trim: Boolean = false) =
+    coil3.request.ImageRequest.Builder(ctx).data(url).size(width = if (wide) 256 else 128, height = 128)
+        .apply { if (trim) transformations(com.nuvio.tv.ui.util.TrimEdgesTransformation()) }
+        .build()
 
 /**
  * Loads the logos just below the visible rows ahead of time: a few at a time, only after the list

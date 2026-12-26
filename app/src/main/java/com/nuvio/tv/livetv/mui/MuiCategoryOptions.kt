@@ -162,7 +162,7 @@ internal fun MuiCategoryOptions(vm: LiveTvViewModel, group: ChannelGroup, onClos
             val favs = vm.userState.value.favorites
             MuiChecklist(
                 title = stringResource(R.string.mui7_pick_favs), subtitle = group.title,
-                rows = all.map { it.key to "${it.number}  ${it.name}" },
+                rows = all.map { it.key to "${it.number} · ${it.name}" },
                 checked0 = all.map { it.key }.filter { it in favs }.toSet(),
                 onLabel = stringResource(R.string.mui7_favorite), offLabel = stringResource(R.string.mui7_not_favorite),
                 onIcon = Icons.Filled.Star, offIcon = Icons.Filled.StarBorder,

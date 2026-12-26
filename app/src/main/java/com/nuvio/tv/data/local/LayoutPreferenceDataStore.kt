@@ -21,6 +21,7 @@ import com.nuvio.tv.domain.model.Addon
 import com.nuvio.tv.domain.model.CalendarViewMode
 import com.nuvio.tv.domain.model.CardDepthStyle
 import com.nuvio.tv.domain.model.CardDepthSurface
+import com.nuvio.tv.domain.model.CardLightStyle
 import com.nuvio.tv.domain.model.Collection
 import com.nuvio.tv.domain.model.ContinueWatchingCardStyle
 import com.nuvio.tv.domain.model.ContinueWatchingClickAction
@@ -95,7 +96,9 @@ class LayoutPreferenceDataStore @Inject constructor(
     private val accentLogoFirstKey = booleanPreferencesKey("accent_logo_first")
     private val lightModeEnabledKey = booleanPreferencesKey("light_mode_enabled")
     private val wideHeroEnabledKey = booleanPreferencesKey("wide_hero_enabled")
+    private val heroGrowEnabledKey = booleanPreferencesKey("hero_grow_enabled")
     private val quickRowsEnabledKey = booleanPreferencesKey("quick_rows_enabled")
+    private val alignedRowsEnabledKey = booleanPreferencesKey("aligned_rows_enabled")
     private val pageTransitionsEnabledKey = booleanPreferencesKey("page_transitions_enabled")
     private val showClockEnabledKey = booleanPreferencesKey("show_clock_enabled")
     private val heroSectionEnabledKey = booleanPreferencesKey("hero_section_enabled")
@@ -118,6 +121,7 @@ class LayoutPreferenceDataStore @Inject constructor(
     // The depth effect became Legacy's focus light: new keys, so everyone starts from its
     // defaults (on, 100 %) instead of the old effect's values, as Legacy's 2.0.5 migration did.
     private val cardDepthEnabledKey = booleanPreferencesKey("card_depth_light_enabled")
+    private val cardDepthLightStyleKey = stringPreferencesKey("card_depth_light_style")
     private val cardDepthEdgeStrengthKey = intPreferencesKey("card_depth_edge_strength")
     private val cardDepthSheenStrengthKey = intPreferencesKey("card_depth_light_strength")
     private val cardDepthEdgeCoverageKey = intPreferencesKey("card_depth_edge_coverage")
@@ -299,12 +303,29 @@ class LayoutPreferenceDataStore @Inject constructor(
         store().edit { prefs -> prefs[wideHeroEnabledKey] = enabled }
     }
 
+    val heroGrowEnabled: Flow<Boolean> = profileFlow { prefs ->
+        prefs[heroGrowEnabledKey] ?: true
+    }
+
+    suspend fun setHeroGrowEnabled(enabled: Boolean) {
+        store().edit { prefs -> prefs[heroGrowEnabledKey] = enabled }
+    }
+
     val quickRowsEnabled: Flow<Boolean> = profileFlow { prefs ->
         prefs[quickRowsEnabledKey] ?: false
     }
 
     suspend fun setQuickRowsEnabled(enabled: Boolean) {
         store().edit { prefs -> prefs[quickRowsEnabledKey] = enabled }
+    }
+
+    /** Moving up or down on Home keeps the place on screen instead of going to the first poster. */
+    val alignedRowsEnabled: Flow<Boolean> = profileFlow { prefs ->
+        prefs[alignedRowsEnabledKey] ?: false
+    }
+
+    suspend fun setAlignedRowsEnabled(enabled: Boolean) {
+        store().edit { prefs -> prefs[alignedRowsEnabledKey] = enabled }
     }
 
     val pageTransitionsEnabled: Flow<Boolean> = profileFlow { prefs ->
@@ -430,6 +451,7 @@ class LayoutPreferenceDataStore @Inject constructor(
     val cardDepthStyle: Flow<CardDepthStyle> = profileFlow { prefs ->
         CardDepthStyle(
             enabled = prefs[cardDepthEnabledKey] ?: true,
+            lightStyle = CardLightStyle.fromName(prefs[cardDepthLightStyleKey]),
             edgeStrength = (prefs[cardDepthEdgeStrengthKey]
                 ?: DEFAULT_CARD_DEPTH_EDGE_STRENGTH).coerceIn(0, 100),
             sheenStrength = (prefs[cardDepthSheenStrengthKey]
@@ -975,6 +997,12 @@ class LayoutPreferenceDataStore @Inject constructor(
         }
     }
 
+    suspend fun setCardDepthLightStyle(style: CardLightStyle) {
+        store().edit { prefs ->
+            prefs[cardDepthLightStyleKey] = style.name
+        }
+    }
+
     suspend fun setCardDepthEdgeStrength(strength: Int) {
         store().edit { prefs ->
             prefs[cardDepthEdgeStrengthKey] = strength.coerceIn(0, 100)
@@ -1009,6 +1037,7 @@ class LayoutPreferenceDataStore @Inject constructor(
     suspend fun resetCardDepthStyle() {
         store().edit { prefs ->
             prefs.remove(cardDepthEnabledKey)
+            prefs.remove(cardDepthLightStyleKey)
             prefs.remove(cardDepthEdgeStrengthKey)
             prefs.remove(cardDepthSheenStrengthKey)
             prefs.remove(cardDepthEdgeCoverageKey)

@@ -63,7 +63,7 @@ class XtreamRepository @Inject constructor(
      * whole pasted link (".../get.php?username=a&password=b"): blank username and password are
      * then taken from it.
      */
-    suspend fun addAccount(serverInput: String, username: String, password: String): Result<XtreamAccountInfo> {
+    suspend fun addAccount(serverInput: String, username: String, password: String): Result<XtreamAccount> {
         val fromLink = XtreamAccount.credentialsFromLink(serverInput)
         val server = XtreamAccount.cleanXtreamServer(serverInput)
         val user = username.trim().ifBlank { fromLink?.first.orEmpty() }
@@ -79,7 +79,7 @@ class XtreamRepository @Inject constructor(
             password = pass
         )
         return runCatching {
-            val info = downloader.checkAccount(draft)
+            downloader.checkAccount(draft)
             updateAccounts { list ->
                 // The same login again replaces the old one (keeps its settings).
                 val existing = list.firstOrNull { it.base() == draft.base() && it.username == draft.username }
@@ -89,7 +89,7 @@ class XtreamRepository @Inject constructor(
                     list + draft
                 }
             }
-            info
+            _accounts.value.first { it.base() == draft.base() && it.username == draft.username }
         }
     }
 
@@ -116,6 +116,24 @@ class XtreamRepository @Inject constructor(
     suspend fun rename(id: String, name: String) {
         updateAccounts { list ->
             list.map { if (it.id == id) it.copy(name = name.trim().ifBlank { it.host() }) else it }
+        }
+    }
+
+    /** The login was edited (Settings > IPTV > account > Edit): its movies and series use the new one too. */
+    suspend fun updateLogin(id: String, name: String, server: String, username: String, password: String) {
+        updateAccounts { list ->
+            list.map {
+                if (it.id != id) it
+                else it.copy(name = name.trim().ifBlank { it.host() }, server = server, username = username, password = password, lastError = null)
+            }
+        }
+    }
+
+    /** Whether another profile has the same login (Live TV's playlists are shared by every profile). */
+    suspend fun otherProfileHas(account: XtreamAccount): Boolean = withContext(Dispatchers.IO) {
+        val active = profileManager.activeProfileId.value
+        profileManager.profiles.value.any { profile ->
+            profile.id != active && readAccounts(profile.id).any { it.base() == account.base() && it.username == account.username }
         }
     }
 

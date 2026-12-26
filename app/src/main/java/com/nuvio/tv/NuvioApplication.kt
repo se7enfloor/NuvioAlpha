@@ -70,6 +70,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     @Inject lateinit var siloArtworkRefresher: Lazy<SiloArtworkRefresher>
     @Inject lateinit var homeCatalogPrefetcher: Lazy<HomeCatalogPrefetcher>
     @Inject lateinit var xtreamVodRepository: Lazy<com.nuvio.tv.data.iptv.XtreamVodRepository>
+    @Inject lateinit var liveTvRepository: Lazy<com.nuvio.tv.livetv.data.LiveTvRepository>
 
     private val appStartupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val deferredServicesStarted = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -86,6 +87,10 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         // which otherwise waited for the first stream list or the IPTV settings.
         appStartupScope.launch {
             xtreamVodRepository.get()
+        }
+        // The channel lists and guides likewise: they waited for Live TV or its settings.
+        appStartupScope.launch {
+            liveTvRepository.get().updateWhenDue()
         }
         appStartupScope.launch {
             com.nuvio.tv.core.player.RecommendedSource.readDevice(this@NuvioApplication)

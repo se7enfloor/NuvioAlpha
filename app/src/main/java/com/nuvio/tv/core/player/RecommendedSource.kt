@@ -153,6 +153,27 @@ object RecommendedSource {
         return if (wins) best else release
     }
 
+    /**
+     * IPTV fork: whether the provider's [copy] goes ahead of [best], the other sources' pick: only with a
+     * measured resolution above it that suits this device, or when [best] just failed to open.
+     */
+    internal fun iptvWins(
+        copy: Stream,
+        best: Stream,
+        runtimeMinutes: Int?,
+        device: DeviceLimits = limits,
+        connectionBps: Long? = ConnectionSpeed.bitsPerSecond,
+        hasFailed: (Stream) -> Boolean = FailedSources::contains
+    ): Boolean {
+        val height = copy.verifiedHeight ?: return false
+        if (hasFailed(copy)) return false
+        if (hasFailed(best)) return true
+        val facts = factsOf(copy, Locale.ROOT)
+        val other = factsOf(best, Locale.ROOT).height
+        return other > 0 && height > other &&
+            facts.suits(device, runtimeMinutes, connectionBps) && !facts.isDoubtful(runtimeMinutes)
+    }
+
     fun pick(
         streams: List<Stream>,
         isEpisode: Boolean,
@@ -277,12 +298,8 @@ object RecommendedSource {
         val shown = listOfNotNull(stream.name, stream.title, stream.description).joinToString("\n")
         val text = listOfNotNull(shown, filename, parsed?.quality, parsed?.codec, parsed?.hdr?.joinToString(" "))
             .joinToString("\n")
-        val height = stream.qualityValue.takeIf { it > 0 }
-            ?: listOf(parsed?.resolution, stream.quality, stream.name, filename, shown)
-                .firstNotNullOfOrNull(::heightIn)
-            ?: 0
         return Facts(
-            height = height,
+            height = resolutionOf(stream),
             bytes = stream.behaviorHints?.videoSize?.takeIf { it > 0 }
                 ?: raw?.size?.takeIf { it > 0 }
                 ?: stream.debridCacheStatus?.cachedSize?.takeIf { it > 0 }
@@ -305,6 +322,18 @@ object RecommendedSource {
         WEBRIP.containsMatchIn(text) -> Origin.WEBRIP
         WEB_DL.containsMatchIn(text) || WEB_SHORT.containsMatchIn(text) -> Origin.WEB_DL
         else -> Origin.OTHER
+    }
+
+    /** The height of the picture (2160, 1080…) as measured or written on the source; 0 when unknown. */
+    fun resolutionOf(stream: Stream): Int {
+        stream.verifiedHeight?.let { return it }
+        stream.qualityValue.takeIf { it > 0 }?.let { return it }
+        val raw = stream.clientResolve?.stream?.raw
+        return heightIn(raw?.parsed?.resolution) ?: heightIn(stream.quality) ?: heightIn(stream.name)
+            ?: heightIn(
+                (stream.behaviorHints?.filename ?: raw?.filename ?: stream.clientResolve?.filename)?.replace(EXTENSION, "")
+            )
+            ?: heightIn(stream.title) ?: heightIn(stream.description) ?: 0
     }
 
     private fun heightIn(text: String?): Int? {

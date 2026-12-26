@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.settings
 
+import com.nuvio.tv.ui.components.SlidingSwitch
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import androidx.compose.foundation.layout.Arrangement
@@ -44,8 +45,6 @@ import com.nuvio.tv.ui.components.glass.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Switch
-import androidx.tv.material3.SwitchDefaults
 import androidx.tv.material3.Text
 import com.nuvio.tv.ui.components.LoadingIndicator
 import com.nuvio.tv.ui.components.NuvioDialog
@@ -345,16 +344,7 @@ private fun DebugToggleCard(
 
             Spacer(modifier = Modifier.width(NuvioTheme.spacing.md))
 
-            Switch(
-                checked = checked,
-                onCheckedChange = null,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = NuvioTheme.colors.Secondary,
-                    checkedTrackColor = NuvioTheme.colors.Secondary.copy(alpha = 0.3f),
-                    uncheckedThumbColor = NuvioTheme.colors.TextSecondary,
-                    uncheckedTrackColor = NuvioTheme.colors.BackgroundCard
-                )
-            )
+            SlidingSwitch(checked = checked)
         }
     }
 }

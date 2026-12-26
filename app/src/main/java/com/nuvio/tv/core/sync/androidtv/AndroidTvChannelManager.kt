@@ -13,6 +13,7 @@ import androidx.tvprovider.media.tv.PreviewProgram
 import androidx.tvprovider.media.tv.TvContractCompat
 import com.nuvio.tv.MainActivity
 import com.nuvio.tv.R
+import com.nuvio.tv.core.util.withAppLocale
 import com.nuvio.tv.data.mediaserver.plex.PlexArtworkLink
 import com.nuvio.tv.domain.model.WatchProgress
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -30,6 +31,7 @@ private const val TAG = "TvChannelSync"
 class AndroidTvChannelManager @Inject constructor(
     @ApplicationContext private val context: Context,
     private val prefs: TvChannelPreferences,
+    private val cardArt: LauncherCardArt,
 ) {
     private val syncedProgramFingerprints = ConcurrentHashMap<String, ChannelProgramFingerprint>()
 
@@ -58,14 +60,20 @@ class AndroidTvChannelManager @Inject constructor(
     suspend fun ensureChannel(): Long? = withContext(Dispatchers.IO) {
         if (!isSupported()) return@withContext null
         runCatching {
+            val name = context.withAppLocale().getString(R.string.tv_channel_continue_watching)
             val stored = prefs.getChannelId()
             if (stored != null) {
                 val cursor = context.contentResolver.query(
                     TvContractCompat.buildChannelUri(stored),
-                    arrayOf(TvContractCompat.Channels._ID),
+                    arrayOf(TvContractCompat.Channels.COLUMN_DISPLAY_NAME),
                     null, null, null
                 )
-                cursor?.use { if (it.moveToFirst()) return@runCatching stored }
+                cursor?.use {
+                    if (it.moveToFirst()) {
+                        if (it.getString(0) != name) renameChannel(stored, name)
+                        return@runCatching stored
+                    }
+                }
                 Log.d(TAG, "Stored channel $stored gone; recreating")
                 prefs.clearChannelId()
             }
@@ -92,6 +100,7 @@ class AndroidTvChannelManager @Inject constructor(
             if (orphan != null) {
                 Log.d(TAG, "Reusing orphaned channel $orphan")
                 prefs.setChannelId(orphan)
+                renameChannel(orphan, name)
                 writeChannelLogo(orphan)
                 return@runCatching orphan
             }
@@ -103,7 +112,7 @@ class AndroidTvChannelManager @Inject constructor(
             )
             val channel = Channel.Builder()
                 .setType(TvContractCompat.Channels.TYPE_PREVIEW)
-                .setDisplayName(context.getString(R.string.tv_channel_continue_watching))
+                .setDisplayName(name)
                 .setAppLinkIntentUri(appLinkUri)
                 .setInternalProviderId(context.packageName)
                 .build()
@@ -125,8 +134,9 @@ class AndroidTvChannelManager @Inject constructor(
     /**
      * Syncs [items] to the Continue Watching channel: upserts present items and
      * removes rows that are no longer in the list (completed or dismissed).
+     * [titledArtIds]: content whose backdrop comes from the custom poster service and is shown as it is.
      */
-    suspend fun reconcile(items: List<WatchProgress>) = withContext(Dispatchers.IO) {
+    suspend fun reconcile(items: List<WatchProgress>, titledArtIds: Set<String> = emptySet()) = withContext(Dispatchers.IO) {
         if (!isSupported()) return@withContext
         runCatching {
             val channelId = ensureChannel() ?: return@runCatching
@@ -145,15 +155,18 @@ class AndroidTvChannelManager @Inject constructor(
                 }
             }
 
+            val usedCards = mutableSetOf<String>()
             items.forEachIndexed { index, progress ->
                 val key = progressKey(progress)
                 val rowIds = existing[key]
 
-                val (imageUri, _) = when {
-                    launcherArt(progress.backdrop) != null -> progress.backdrop to TvContractCompat.PreviewPrograms.ASPECT_RATIO_16_9
-                    launcherArt(progress.poster) != null -> progress.poster to TvContractCompat.PreviewPrograms.ASPECT_RATIO_2_3
-                    else -> null to null
-                }
+                val backdrop = launcherArt(progress.backdrop)
+                val logo = progress.logo?.takeIf { it.isNotBlank() && progress.contentId !in titledArtIds }
+                val card = if (backdrop != null && logo != null) cardArt.cardUri(backdrop, logo) else null
+                card?.let(usedCards::add)
+                val imageUri = card ?: backdrop ?: launcherArt(progress.poster)
+                // The card already has the logo on it; a launcher that draws logos would show it twice.
+                val logoUri = progress.logo?.takeIf { it.isNotBlank() && card == null }
                 val positionMs = if (progress.position > 0) {
                     progress.position.toInt()
                 } else {
@@ -165,7 +178,7 @@ class AndroidTvChannelManager @Inject constructor(
                     position = positionMs,
                     duration = progress.duration.toInt(),
                     imageUri = imageUri,
-                    logoUri = progress.logo,
+                    logoUri = logoUri,
                     sortOrder = index,
                     season = progress.season,
                     episode = progress.episode,
@@ -187,7 +200,7 @@ class AndroidTvChannelManager @Inject constructor(
                     return@forEachIndexed
                 }
 
-                val values = buildProgramValues(progress, channelId, index, key)
+                val values = buildProgramValues(progress, channelId, index, key, imageUri, logoUri)
                 if (!rowIds.isNullOrEmpty()) {
                     val primaryRowId = rowIds.first()
                     // UPDATE the existing program row in place — keeping its row ID stable.
@@ -211,6 +224,7 @@ class AndroidTvChannelManager @Inject constructor(
                 syncedProgramFingerprints[key] = newFingerprint
                 Log.d(TAG, "${if (!rowIds.isNullOrEmpty()) "Updated" else "Inserted"} program key=$key pos=${values.getAsInteger("last_playback_position_millis")} dur=${values.getAsInteger("duration_millis")} pct=${progress.progressPercent}")
             }
+            cardArt.keepOnly(usedCards)
         }.onFailure { Log.w(TAG, "reconcile failed", it) }
     }
 
@@ -228,6 +242,7 @@ class AndroidTvChannelManager @Inject constructor(
                 deletedCount++
             }
             syncedProgramFingerprints.clear()
+            cardArt.keepOnly(emptySet())
             Log.d(TAG, "Cleared $deletedCount programs for channel $channelId")
         }.onFailure { Log.w(TAG, "clearAll failed", it) }
     }
@@ -264,7 +279,9 @@ class AndroidTvChannelManager @Inject constructor(
         progress: WatchProgress,
         channelId: Long,
         sortOrder: Int,
-        key: String
+        key: String,
+        imageUri: String?,
+        logoUri: String?
     ): ContentValues {
         val intentUri = Uri.parse(
             Intent(context, MainActivity::class.java).apply {
@@ -297,17 +314,15 @@ class AndroidTvChannelManager @Inject constructor(
             .setInternalProviderId(key)
             .setWeight(Int.MAX_VALUE - sortOrder)
 
-        // Backdrop/poster fills the tile via posterArt; logo goes to the dedicated logo column
-        // so the launcher renders it as a small badge overlay on focus.
-        val (imageUri, aspectRatio) = when {
-            launcherArt(progress.backdrop) != null ->
-                progress.backdrop to TvContractCompat.PreviewPrograms.ASPECT_RATIO_16_9
-            launcherArt(progress.poster) != null ->
-                progress.poster to TvContractCompat.PreviewPrograms.ASPECT_RATIO_2_3
-            else -> null to null
+        // The card, backdrop or poster fills the tile via posterArt; a logo that is not on the card
+        // goes to the dedicated logo column.
+        val aspectRatio = if (launcherArt(progress.backdrop) != null) {
+            TvContractCompat.PreviewPrograms.ASPECT_RATIO_16_9
+        } else {
+            TvContractCompat.PreviewPrograms.ASPECT_RATIO_2_3
         }
-        imageUri?.let { builder.setPosterArtUri(Uri.parse(it)).setPosterArtAspectRatio(aspectRatio!!) }
-        progress.logo?.let { builder.setLogoUri(Uri.parse(it)) }
+        imageUri?.let { builder.setPosterArtUri(Uri.parse(it)).setPosterArtAspectRatio(aspectRatio) }
+        logoUri?.let { builder.setLogoUri(Uri.parse(it)) }
 
         if (progress.duration > 0) {
             builder.setDurationMillis(progress.duration.toInt())
@@ -341,7 +356,7 @@ class AndroidTvChannelManager @Inject constructor(
             if (imageUri == null) {
                 it.putNull(TvContractCompat.PreviewPrograms.COLUMN_POSTER_ART_URI)
             }
-            if (progress.logo.isNullOrBlank()) {
+            if (logoUri == null) {
                 it.putNull(TvContractCompat.PreviewPrograms.COLUMN_LOGO_URI)
             }
             // Clear duration/position when unknown so stale values (e.g. previous 1hr fallback)
@@ -351,6 +366,18 @@ class AndroidTvChannelManager @Inject constructor(
                 it.putNull("last_playback_position_millis")
             }
         }
+    }
+
+    /** Keeps the row's title in the app's language; the channel itself and its place stay as they are. */
+    private fun renameChannel(channelId: Long, name: String) {
+        runCatching {
+            context.contentResolver.update(
+                TvContractCompat.buildChannelUri(channelId),
+                ContentValues().apply { put(TvContractCompat.Channels.COLUMN_DISPLAY_NAME, name) },
+                null, null
+            )
+            Log.d(TAG, "Renamed channel $channelId")
+        }.onFailure { Log.w(TAG, "renameChannel failed", it) }
     }
 
     private fun writeChannelLogo(channelId: Long) {

@@ -915,7 +915,7 @@ private fun ChannelsPanel(
                 ) {
                     if (showNumbers) {
                         // Right-aligned, so every number sits the same short gap from the logo.
-                        LiveText(ch.number.toString(), modifier = Modifier.width(odp(8f * numberDigits + 2f)), align = androidx.compose.ui.text.style.TextAlign.End,
+                        LiveText("${ch.number} ·", modifier = Modifier.width(odp(8f * numberDigits + 11f)), align = androidx.compose.ui.text.style.TextAlign.End,
                             color = NuvioTheme.colors.TextSecondary, size = osp(13f))
                         Spacer(Modifier.width(8.dp))
                     }
@@ -1305,7 +1305,7 @@ private fun ModernChannelsPanel(
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             LiveText(
-                                (if (showNumbers) "${ch.number}  " else "") + ch.name, color = colors.text, size = osp(15f),
+                                (if (showNumbers) "${ch.number} · " else "") + ch.name, color = colors.text, size = osp(15f),
                                 weight = if (playing || isFocused) FontWeight.SemiBold else FontWeight.Normal,
                                 modifier = Modifier.weight(1f, fill = false), marquee = isFocused && i == restingIndex
                             )

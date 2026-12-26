@@ -543,7 +543,11 @@ fun MetaDetailsScreen(
     ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> }
 ) {
     val playbackAvailability = LocalPlaybackAvailability.current
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val heroGrow = com.nuvio.tv.ui.components.rememberHeroGrowState(heroBackdropUrl)
+    val latestUiState = viewModel.uiState.collectAsStateWithLifecycle()
+    val openingUiState = remember { latestUiState.value }
+    // Not read while the hero's picture is moving, so news from the view model costs it no frames.
+    val uiState = if (heroGrow.holdsContent) openingUiState else latestUiState.value
     val posterCardCornerRadiusDp by viewModel.posterCardCornerRadiusDp.collectAsStateWithLifecycle()
     val effectiveAutoplayEnabled by viewModel.effectiveAutoplayEnabled.collectAsStateWithLifecycle(
         initialValue = false
@@ -662,6 +666,10 @@ fun MetaDetailsScreen(
 
     val rootBackgroundTrailerController = LocalBackgroundTrailerController.current
     val rootBackgroundColor = NuvioTheme.colors.Background
+    val grownContentShown = !heroGrow.holdsContent && !uiState.isLoading && uiState.meta != null
+    LaunchedEffect(grownContentShown) {
+        if (grownContentShown) heroGrow.handOver()
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -752,8 +760,15 @@ fun MetaDetailsScreen(
                 false
             }
     ) {
+        if (heroGrow.isActive && uiState.error == null) {
+            com.nuvio.tv.ui.components.HeroGrowPicture(
+                state = heroGrow,
+                sideAlphaAt = ::leftGradientAlphaAt,
+                sideFadeEnd = LEFT_GRADIENT_FADE_FRACTION
+            )
+        }
         when {
-            uiState.isLoading -> {
+            uiState.isLoading || (heroGrow.holdsContent && uiState.error == null) -> {
                 val loadingTrailerUrl = uiState.trailerUrl?.takeIf {
                     uiState.isTrailerPlaying || uiState.isBackgroundTrailerPlaying
                 }
@@ -819,7 +834,8 @@ fun MetaDetailsScreen(
                                 .size(width = loadingBackdropWidthPx, height = loadingBackdropHeightPx)
                                 .build()
                         }
-                        AsyncImage(
+                        // Until the page's content is there, the grown picture is the backdrop.
+                        if (!heroGrow.isActive) AsyncImage(
                             model = loadingBackdropRequest,
                             contentDescription = null,
                             modifier = Modifier
@@ -848,10 +864,10 @@ fun MetaDetailsScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .drawLeftGradient(loadingLeftGradient) { loadingGradientAlpha }
+                                .drawLeftGradient(loadingLeftGradient) { if (heroGrow.isActive) 0f else loadingGradientAlpha }
                         )
                     }
-                    if (showLoadingSkeleton && !(uiState.isTrailerPlaying && loadingTrailerRendering)) {
+                    if (showLoadingSkeleton && !heroGrow.isMoving && !(uiState.isTrailerPlaying && loadingTrailerRendering)) {
                         val skeletonAlpha = remember { Animatable(0f) }
                         LaunchedEffect(Unit) {
                             skeletonAlpha.animateTo(1f, tween(durationMillis = NuvioMotion.tokens.durations.overlay))
@@ -1048,6 +1064,7 @@ fun MetaDetailsScreen(
                     },
                     drawBackground = playOnLoad && !playOnLoadReturnContentRevealed,
                     heroBackdropUrl = heroBackdropUrl,
+                    heroGrow = heroGrow,
                     meta = meta,
                     entryEpisodeFocus = entryEpisodeFocus,
                     detailReturnEpisodeFocusRequest = DetailReturnEpisodeFocusRequest(
@@ -1401,6 +1418,7 @@ private fun MetaDetailsContent(
     modifier: Modifier = Modifier,
     drawBackground: Boolean = false,
     heroBackdropUrl: String? = null,
+    heroGrow: com.nuvio.tv.ui.components.HeroGrowState,
     meta: Meta,
     entryEpisodeFocus: DetailEntryEpisodeFocus? = null,
     detailReturnEpisodeFocusRequest: DetailReturnEpisodeFocusRequest? = null,
@@ -2663,7 +2681,9 @@ private fun MetaDetailsContent(
         // Sticky background — backdrop or trailer
         val scrollFadeRangePx = with(LocalDensity.current) { DETAIL_SCROLL_FADE_RANGE.toPx() }
         val detailTint = rememberDetailTint(backdropDataUrl, backgroundColor)
+        Box(modifier = Modifier.matchParentSize().graphicsLayer { alpha = heroGrow.backdropAlpha }) {
         BackdropLayer(
+            onArtShown = { heroGrow.onBackdropReady(sameArt = shouldReuseSeedBackdrop) },
             backdropRequest = backdropRequest,
             heroBackdropRequest = if (shouldShowSeedBackdropUnderlay) heroBackdropRequest else null,
             trailerUrl = trailerUrl,
@@ -2686,7 +2706,11 @@ private fun MetaDetailsContent(
         )
 
         // Single scrollable column with hero + content
-        com.nuvio.tv.ui.components.AmbientAccentGlow(modifier = Modifier.matchParentSize(), intensity = 0.8f)
+        com.nuvio.tv.ui.components.AmbientAccentGlow(
+            modifier = Modifier.matchParentSize(),
+            intensity = com.nuvio.tv.ui.components.DETAIL_GLOW_INTENSITY
+        )
+        }
         CompositionLocalProvider(
             // The hero grows to full height during a trailer; keep the list from
             // scrolling to follow the focused hero while it resizes.
@@ -2700,6 +2724,7 @@ private fun MetaDetailsContent(
             modifier = Modifier
                 .fillMaxSize()
                 .recompositionHighlighter()
+                .graphicsLayer { alpha = heroGrow.contentAlpha }
                 .fadeBelowHero(listState, belowHeroAlpha)
                 .drawWithContent {
                     if ((!entryEpisodeFocusPending || entryFocusSeason == null) && !returnEpisodeRowPending) {
@@ -3742,6 +3767,17 @@ private fun Modifier.fadeBelowHero(
 /** Scrolling this far takes the art from fully visible to fully sunk. */
 private val DETAIL_SCROLL_FADE_RANGE = 160.dp
 
+/** How dark the left shade is at [t] of its width; the same curve as [rememberLeftGradientBitmap]. */
+private fun leftGradientAlphaAt(t: Float): Float {
+    val at = LEFT_GRADIENT_POSITIONS.indexOfLast { it <= t }.coerceIn(0, LEFT_GRADIENT_POSITIONS.size - 2)
+    val from = LEFT_GRADIENT_POSITIONS[at]
+    val share = ((t - from) / (LEFT_GRADIENT_POSITIONS[at + 1] - from)).coerceIn(0f, 1f)
+    return LEFT_GRADIENT_ALPHAS[at] + (LEFT_GRADIENT_ALPHAS[at + 1] - LEFT_GRADIENT_ALPHAS[at]) * share
+}
+
+private val LEFT_GRADIENT_POSITIONS = floatArrayOf(0f, 0.10f, 0.22f, 0.36f, 0.52f, 0.66f, 0.78f, 0.90f, 1f)
+private val LEFT_GRADIENT_ALPHAS = floatArrayOf(1f, 0.95f, 0.84f, 0.70f, 0.52f, 0.34f, 0.18f, 0.07f, 0f)
+
 @Composable
 private fun rememberLeftGradientBitmap(
     backgroundColor: Color,
@@ -3817,6 +3853,7 @@ private fun Modifier.drawLeftGradient(leftGradient: ImageBitmap, alpha: () -> Fl
 
 @Composable
 private fun BackdropLayer(
+    onArtShown: () -> Unit = {},
     backdropRequest: ImageRequest,
     heroBackdropRequest: ImageRequest? = null,
     trailerUrl: String?,
@@ -3894,6 +3931,7 @@ private fun BackdropLayer(
                         alpha = backdropAlphaState.value
                         compositingStrategy = CompositingStrategy.ModulateAlpha
                     },
+                onSuccess = { onArtShown() },
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.TopEnd
             )
@@ -3907,7 +3945,10 @@ private fun BackdropLayer(
                     alpha = backdropAlphaState.value
                     compositingStrategy = CompositingStrategy.ModulateAlpha
                 },
-            onSuccess = { showHeroBackdropUnderlay = false },
+            onSuccess = {
+                showHeroBackdropUnderlay = false
+                onArtShown()
+            },
             contentScale = ContentScale.Crop,
             alignment = Alignment.TopEnd
         )

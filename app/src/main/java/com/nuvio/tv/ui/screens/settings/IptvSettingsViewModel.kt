@@ -3,6 +3,8 @@ package com.nuvio.tv.ui.screens.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.nuvio.tv.data.iptv.XtreamAccount
+import com.nuvio.tv.livetv.data.XtreamAccountBridge
+import com.nuvio.tv.livetv.model.PlaylistSource
 import com.nuvio.tv.data.iptv.XtreamAccountInfo
 import com.nuvio.tv.data.iptv.XtreamException
 import com.nuvio.tv.data.iptv.XtreamFailure
@@ -23,7 +25,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class IptvSignInState(
     val connecting: Boolean = false,
@@ -40,7 +44,8 @@ data class IptvAccountStatus(
 class IptvSettingsViewModel @Inject constructor(
     private val repository: XtreamRepository,
     private val channelChoices: IptvChannelPreferences,
-    private val vod: XtreamVodRepository
+    private val vod: XtreamVodRepository,
+    private val bridge: XtreamAccountBridge
 ) : ViewModel() {
 
     val vodStatus: StateFlow<VodStatus> = vod.status
@@ -48,17 +53,19 @@ class IptvSettingsViewModel @Inject constructor(
 
     fun setVodInStreams(on: Boolean) = channelChoices.setVodInStreams(on)
 
-    /** First → after the first addon → last → first. */
+    /** By resolution → first → after the first addon → last → by resolution. */
     fun cycleVodPosition() {
         val next = when (channelChoices.choices.value.vodPosition) {
             VodPosition.FIRST -> VodPosition.AFTER_FIRST
             VodPosition.AFTER_FIRST -> VodPosition.LAST
+            VodPosition.LAST -> VodPosition.BY_RESOLUTION
             else -> VodPosition.FIRST
         }
         channelChoices.setVodPosition(next)
     }
 
-    fun refreshVod() = vod.refreshNow()
+    /** Every login's movies and series, or only [accountId]'s. */
+    fun refreshVod(accountId: String? = null) = vod.refreshNow(accountId)
 
     val accounts: StateFlow<List<XtreamAccount>> = repository.accounts
 
@@ -78,7 +85,8 @@ class IptvSettingsViewModel @Inject constructor(
         _signIn.value = IptvSignInState(connecting = true)
         viewModelScope.launch {
             repository.addAccount(server, username, password)
-                .onSuccess {
+                .onSuccess { account ->
+                    bridge.loginAdded(account)
                     _signIn.value = IptvSignInState()
                     onConnected()
                 }
@@ -95,20 +103,51 @@ class IptvSettingsViewModel @Inject constructor(
         }
     }
 
-    fun setEnabled(accountId: String, enabled: Boolean) {
-        viewModelScope.launch { repository.setEnabled(accountId, enabled) }
+    /** The login as a whole: its channels, movies and series. */
+    fun setUsed(account: XtreamAccount, used: Boolean) {
+        viewModelScope.launch {
+            // Both or neither, also when Settings is left right away.
+            withContext(NonCancellable) {
+                repository.setEnabled(account.id, used)
+                if (used) bridge.turnOnChannels(account) else bridge.turnOffChannels(account)
+            }
+        }
     }
 
-    fun rename(accountId: String, name: String) {
-        viewModelScope.launch { repository.rename(accountId, name) }
+    fun rename(account: XtreamAccount, name: String) {
+        viewModelScope.launch {
+            repository.rename(account.id, name)
+            bridge.rename(account, name.trim().ifBlank { account.host() })
+        }
     }
 
-    fun setStreamFormat(accountId: String, format: String) {
-        viewModelScope.launch { repository.setStreamFormat(accountId, format) }
+    fun setStreamFormat(account: XtreamAccount, format: String) {
+        viewModelScope.launch {
+            repository.setStreamFormat(account.id, format)
+            bridge.setStreamFormat(account, format)
+        }
     }
 
-    fun remove(accountId: String) {
-        viewModelScope.launch { repository.removeAccount(accountId) }
+    /** The login's playlist was edited: the account follows. */
+    fun loginEdited(account: XtreamAccount, playlist: PlaylistSource) {
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                bridge.saveLogin(playlist)
+                repository.updateLogin(account.id, playlist.name, playlist.xtreamServer, playlist.xtreamUsername, playlist.xtreamPassword)
+            }
+            val now = repository.accounts.value.firstOrNull { it.id == account.id } ?: return@launch
+            if (now.base() != account.base() || now.username != account.username || now.password != account.password) vod.refreshNow(account.id)
+        }
+    }
+
+    fun remove(account: XtreamAccount) {
+        viewModelScope.launch {
+            // Both or neither, also when Settings is left right away.
+            withContext(NonCancellable) {
+                repository.removeAccount(account.id)
+                bridge.removed(account)
+            }
+        }
     }
 
     private fun Throwable.failure(): XtreamFailure =

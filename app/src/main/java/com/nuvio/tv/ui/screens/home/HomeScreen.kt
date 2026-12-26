@@ -125,7 +125,14 @@ fun HomeScreen(
     var posterOptionsRowKey by remember { mutableStateOf<String?>(null) }
     val onCatalogRowLongPress: (String) -> Unit = remember { { rowKey -> posterOptionsRowKey = rowKey } }
     var rowStyleDialogKey by remember { mutableStateOf<String?>(null) }
-    val onOpenRowStyle: (String) -> Unit = remember { { rowKey -> rowStyleDialogKey = rowKey } }
+    // Collections open the row style menu themselves, posters through their own menu below.
+    var rowStyleForCollection by remember { mutableStateOf(false) }
+    val onOpenRowStyle: (String) -> Unit = remember {
+        { rowKey ->
+            rowStyleForCollection = true
+            rowStyleDialogKey = rowKey
+        }
+    }
 
     LaunchedEffect(uiState.homeLayout) {
         if (uiState.homeLayout != HomeLayout.MODERN) {
@@ -520,6 +527,7 @@ fun HomeScreen(
                         label = stringResource(R.string.home_row_style),
                         icon = QuickIcons.RowStyle,
                         onClick = {
+                            rowStyleForCollection = false
                             rowStyleDialogKey = optionsRowKey
                             posterOptionsTarget = null
                         }
@@ -541,6 +549,7 @@ fun HomeScreen(
         RowStylePicker(
             current = uiState.modernRowStyles[styleRowKey],
             sizeKey = styleRowKey,
+            isCollection = rowStyleForCollection,
             onSelect = { draft ->
                 val oldStyle = uiState.modernRowStyles[styleRowKey]
                 rowSizeScope.launch {

@@ -70,6 +70,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.domain.model.ContentType
 import com.nuvio.tv.domain.model.CardDepthSurface
+import com.nuvio.tv.core.artwork.withArtworkChoice
 import com.nuvio.tv.domain.model.MetaPreview
 import com.nuvio.tv.domain.model.PosterShape
 import com.nuvio.tv.ui.theme.NuvioTheme
@@ -261,19 +262,22 @@ fun ContentCard(
             with(density) { baseCardHeight.roundToPx() }.coerceAtLeast(1)
         }
 
+        // With the artwork picked by hand on the details page.
+        val artworkChoice = com.nuvio.tv.core.artwork.rememberArtworkChoice(item.id)
+        val art = remember(item, artworkChoice) { item.withArtworkChoice(artworkChoice) }
         val alwaysBackdropWithLogo = LocalAlwaysBackdropWithLogo.current
-        val effectiveLandscapePoster = if (globalLandscape && alwaysBackdropWithLogo) null else item.landscapePoster
+        val effectiveLandscapePoster = if (globalLandscape && alwaysBackdropWithLogo) null else art.landscapePoster
 
         val useLandscapeAsExpanded = effectiveExpandEnabled && isBackdropExpanded &&
             !alwaysBackdropWithLogo &&
-            !item.landscapePoster.isNullOrBlank()
+            !art.landscapePoster.isNullOrBlank()
 
         val imageUrl = if (globalLandscape) {
-            effectiveLandscapePoster ?: item.background ?: item.poster
+            effectiveLandscapePoster ?: art.background ?: item.poster
         } else if (useLandscapeAsExpanded) {
-            item.landscapePoster
+            art.landscapePoster
         } else if (effectiveExpandEnabled && isBackdropExpanded) {
-            item.backdropUrl ?: item.poster
+            art.backdropUrl ?: item.poster
         } else {
             item.poster
         }
@@ -299,8 +303,8 @@ fun ContentCard(
             val logoRequestHeightPx = remember(density) {
                 with(density) { NuvioTheme.spacing.xxxl.roundToPx() }
             }
-            remember(item.logo, logoRequestWidthPx, logoRequestHeightPx) {
-                item.logo?.let { logoUrl ->
+            remember(art.logo, logoRequestWidthPx, logoRequestHeightPx) {
+                art.logo?.let { logoUrl ->
                     ImageRequest.Builder(context)
                         .data(logoUrl)
                         .crossfade(false)
@@ -312,8 +316,8 @@ fun ContentCard(
         } else {
             null
         }
-        var logoLoadFailed by remember(item.logo) { mutableStateOf(false) }
-        val showExpandedLogo = !item.logo.isNullOrBlank() && !logoLoadFailed
+        var logoLoadFailed by remember(art.logo) { mutableStateOf(false) }
+        val showExpandedLogo = !art.logo.isNullOrBlank() && !logoLoadFailed
 
         val bgCardColor = NuvioTheme.colors.BackgroundCard
         val backgroundPainter = remember(bgCardColor) { androidx.compose.ui.graphics.painter.ColorPainter(bgCardColor) }
@@ -565,7 +569,7 @@ fun ContentCard(
                 val showLandscapeOverlay = globalLandscape && (isLandscapeBackdropCard || isBackdropExpanded) &&
                     !(useLandscapeAsExpanded && !trailerFirstFrameRendered)
                 val showLandscapeLogoOverlay = showLandscapeOverlay &&
-                    !item.logo.isNullOrBlank() && !logoLoadFailed
+                    !art.logo.isNullOrBlank() && !logoLoadFailed
                 if (showLandscapeLogoOverlay && logoModel != null) {
                     Box(
                         modifier = Modifier

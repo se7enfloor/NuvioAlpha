@@ -52,6 +52,7 @@ interface LoadingEntryPoint {
     fun liveTvRepository(): LiveTvRepository
     fun liveTvPlayback(): com.nuvio.tv.livetv.player.LiveTvPlaybackController
     fun liveTvPreferences(): com.nuvio.tv.livetv.data.LiveTvPreferences
+    fun xtreamVodRepository(): com.nuvio.tv.data.iptv.XtreamVodRepository
 }
 
 /**
@@ -149,8 +150,17 @@ fun LiveTvLoadingHost(navController: NavController) {
         live.loading && !live.quiet && !live.silent -> live.message ?: stringResource(com.nuvio.tv.R.string.iptv_loading_updating_live_tv)
         else -> null
     }
+    // The island also tells about the updates that aren't announced elsewhere: the steps of an
+    // update that started by itself, and the logins' movies and series.
+    val ownUpdate = live.message.takeIf { live.loading && live.updating && !live.quiet }
+    val playlistDownloading by entry.liveTvRepository().playlistDownloading.collectAsState()
+    val vodUpdating by remember(entry) {
+        entry.xtreamVodRepository().status.map { it.updating.isNotEmpty() }.distinctUntilChanged()
+    }.collectAsState(false)
+    val islandMessage = message ?: ownUpdate
+        ?: if (playlistDownloading || vodUpdating) stringResource(com.nuvio.tv.R.string.iptv_island_updating) else null
     // How long it's been working, so a long first load reads as busy rather than stuck.
-    val busy = showImportProgress && message != null
+    val busy = showImportProgress && islandMessage != null
     val startedAt = androidx.compose.runtime.remember(busy) { System.currentTimeMillis() }
     val elapsedSec by androidx.compose.runtime.produceState(0L, busy) {
         value = 0L
@@ -163,7 +173,7 @@ fun LiveTvLoadingHost(navController: NavController) {
     // Nuvio fork: on home the update shows in the status island beside the clock instead of
     // this corner pill; elsewhere (guide, settings) the pill stays, as there is no island there.
     val onHome = route == Screen.Home.route
-    val islandText = if (busy && onHome) message.orEmpty() + elapsed else null
+    val islandText = if (busy && onHome) islandMessage.orEmpty() + elapsed else null
     androidx.compose.runtime.LaunchedEffect(islandText) {
         com.nuvio.tv.core.island.StatusIsland.setLiveTvUpdate(islandText)
     }
@@ -238,7 +248,7 @@ fun LiveTvLoadingHost(navController: NavController) {
                 maxLines = 3
             )
         }
-        AnimatedVisibility(visible = busy && !playing && !onHome, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(visible = busy && message != null && !playing && !onHome, enter = fadeIn(), exit = fadeOut()) {
             Row(
                 modifier = Modifier
                     .padding(end = 28.dp, bottom = 22.dp)

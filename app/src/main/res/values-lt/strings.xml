@@ -430,17 +430,9 @@
     <string name="layout_trailer_location_sub">Pasirinkite, kur paleidžiama anonso peržiūra moderniame pradiniame ekrane.</string>
     <string name="layout_trailer_expanded_card">Išskleista kortelė</string>
     <string name="layout_trailer_hero_media">Pagrindinė medija</string>
-    <string name="layout_preset_compact">Kompaktiškas</string>
-    <string name="layout_preset_dense">Tankus</string>
     <string name="layout_preset_standard">Standartinis</string>
-    <string name="layout_preset_balanced">Subalansuotas</string>
-    <string name="layout_preset_comfort">Patogus</string>
-    <string name="layout_preset_large">Didelis</string>
     <string name="layout_preset_sharp">Aštrus</string>
-    <string name="layout_preset_subtle">Subtilus</string>
-    <string name="layout_preset_classic">Klasikinis</string>
     <string name="layout_preset_rounded">Suapvalintas</string>
-    <string name="layout_preset_pill">Piliulės formos (Pill)</string>
     <string name="layout_card_width">Plotis</string>
     <string name="layout_card_radius">Kampo spindulys</string>
     <string name="layout_reset_default">Atkurti numatytuosius</string>

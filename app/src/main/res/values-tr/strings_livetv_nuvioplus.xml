@@ -200,7 +200,7 @@
     <string name="iptv_guide_channel_name">Kanal adı</string>
     <string name="iptv_guide_channel_name_or_id">Kanal adı veya kimliği</string>
     <string name="iptv_guide_channel_name_or_number">Kanal adı veya numarası</string>
-    <string name="iptv_guide_channel_title">\"%1$d  %2$s\"</string>
+    <string name="iptv_guide_channel_title">\"%1$d · %2$s\"</string>
     <string name="iptv_guide_clear_recent">Son izlenenleri temizle</string>
     <string name="iptv_guide_closed_while_starting">Live TV geçen sefer %1$s başlarken kapandı, o yüzden yeniden başlatılmadı. Tekrar denemek için seç.</string>
     <string name="iptv_guide_copied_channels_one">%1$d kanal %2$s hedefine kopyalandı</string>
@@ -596,7 +596,7 @@
     <string name="iptv_settings_4k_fhd_hd_or_sd_next_to_channels">"İzlediğin kanalların yanında 4K, FHD, HD veya SD"</string>
     <string name="iptv_settings_a_channel_list_from_the_m3u_link_your">"Sağlayıcının verdiği M3U bağlantısından bir kanal listesi"</string>
     <string name="iptv_settings_a_clock_in_the_corner_while_you_watch">"İzlerken köşede bir saat. Oynatıcı kontrolleriyle: yalnızca bilgi panelinde."</string>
-    <string name="iptv_settings_a_red_outline_around_the_channel_you_re">"İzlediğin kanalın çevresinde kırmızı bir çerçeve"</string>
+    <string name="iptv_settings_a_red_outline_around_the_channel_you_re">"İzlediğin kanal rehberde işaretlenir"</string>
     <string name="iptv_settings_a_soft_dark_box_behind_the_time_so">"Parlak görüntülerde kolay okunması için saatin arkasında hafif koyu bir kutu"</string>
     <string name="iptv_settings_account_details">"Hesap: %1$s"</string>
     <string name="iptv_settings_adaptive_live_buffer">Uyarlanabilir Live TV Tamponu</string>
@@ -824,7 +824,7 @@
     <string name="iptv_settings_how_far_the_guide_reaches">"Rehberin ne kadar ileriye uzandığı"</string>
     <string name="iptv_settings_how_live_tv_shows_up_in_the_rest">"Canlı TV’nin Nuvio’nun geri kalanında nasıl göründüğü"</string>
     <string name="iptv_settings_how_long_the_show_info_stays_on_screen">"Kanal değiştirdikten veya OK’a bastıktan sonra program bilgisinin ekranda ne kadar kaldığı"</string>
-    <string name="iptv_settings_how_often_channel_lists_are_downloaded_again_from">"Kanal listelerinin sağlayıcılarından ne sıklıkla yeniden indirildiği"</string>
+    <string name="iptv_settings_how_often_channel_lists_are_downloaded_again_from">"Kanal, film ve dizi listelerinin sağlayıcılarından ne sıklıkla yeniden indirildiği"</string>
     <string name="iptv_settings_how_often_tv_listings_are_downloaded_again">"TV yayın akışının ne sıklıkla yeniden indirildiği"</string>
     <string name="iptv_settings_how_the_group_list_is_sorted_your_order">"Grup listesinin nasıl sıralandığı. Senin sıran Grupları yeniden sırala’yı izler; taşımadığın her şey oynatma listesi sırasında kalır."</string>
     <string name="iptv_settings_how_the_guide_looks_and_behaves_while_you">"Göz atarken rehberin görünümü ve davranışı"</string>
@@ -923,7 +923,7 @@
     <string name="iptv_settings_opening_live_tv">"Canlı TV’yi açma"</string>
     <string name="iptv_settings_opening_live_tv_changing_channels_the_info_bar">"Canlı TV’yi açma, kanal değiştirme, bilgi çubuğu"</string>
     <string name="iptv_settings_opening_live_tv_starts_the_channel_you_watched">"Canlı TV’yi açmak, en son izlediğin kanalı önizleme penceresinde başlatır"</string>
-    <string name="iptv_settings_outline_the_playing_channel">"Oynatılan kanalı çerçevele"</string>
+    <string name="iptv_settings_outline_the_playing_channel">"Oynatılan kanalı işaretle"</string>
     <string name="iptv_settings_overlay_keep_list_open_when_changing_channel">"Kanal değiştirirken liste açık kalsın"</string>
     <string name="iptv_settings_overlay_mode">"Kaplama modu"</string>
     <string name="iptv_settings_overlay_show_schedule_and_details_beside_the_list">"Kaplama: yayın akışını ve ayrıntıları listenin yanında göster"</string>
@@ -1206,7 +1206,7 @@
     <string name="livetv_backups_also_showing">"Bunlarda da yayında: %1$s"</string>
     <string name="livetv_backups_cancel_recording">Kaydı iptal et</string>
     <string name="livetv_backups_change_number">Kanal numarasını değiştir…</string>
-    <string name="livetv_backups_channel_title">\"%1$d  %2$s\"</string>
+    <string name="livetv_backups_channel_title">\"%1$d · %2$s\"</string>
     <string name="livetv_backups_copy_to_group">Gruba kopyala…</string>
     <string name="livetv_backups_copy_to_title">\"%1$s\" şuraya kopyala…</string>
     <string name="livetv_backups_edit_channel">Kanalı düzenle</string>
@@ -1364,6 +1364,9 @@
     <string name="mui_disp_sequential_note">Her grubun sırasıyla</string>
     <string name="mui_disp_show_info">Bilgi panelini göster</string>
     <string name="mui_disp_show_info_note">Kapalı: daha çok kanal sığar</string>
+    <string name="mui_disp_top_size">Üst kısım boyu</string>
+    <string name="iptv_settings_guide_top_size">Bilgi paneli ve önizleme boyu</string>
+    <string name="iptv_settings_guide_top_size_summary">Küçük daha çok kanal sığdırır, Büyük daha büyük görüntü ve daha uzun açıklama gösterir</string>
     <string name="mui_disp_smaller_top">Daha küçük üst kısım</string>
     <string name="mui_disp_smaller_top_note">Tek satırlı bilgi paneli</string>
     <string name="mui_disp_subtitle">Değişiklikler arkada hemen görünür</string>

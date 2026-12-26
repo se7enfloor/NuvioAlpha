@@ -15,6 +15,8 @@ data class ProfileSyncStats(
     val profileId: Int,
     val profileName: String,
     val avatarColorHex: String,
+    /** Null for a profile without a picture: its initial is shown on its colour. */
+    val avatarImageUrl: String? = null,
     val addons: Int = 0,
     val plugins: Int = 0,
     val library: Int = 0,

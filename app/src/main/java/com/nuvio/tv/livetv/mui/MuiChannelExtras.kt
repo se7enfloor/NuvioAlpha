@@ -90,7 +90,7 @@ internal fun MuiArchiveSheet(
     val days0 = channel.catchup?.days?.coerceIn(1, 14) ?: 0
     MuiSidePanel(
         title = stringResource(R.string.mui7_archive_title),
-        subtitle = "${channel.number} ${channel.name} · " + stringResource(R.string.mui_past_catchup_days, days0),
+        subtitle = "${channel.number} · ${channel.name} · " + stringResource(R.string.mui_past_catchup_days, days0),
         onClose = onBack, width = 560.dp, scroll = false,
         // While a show's menu is open the highlight must be able to move into it.
         holdFocus = menuFor == null,
@@ -262,7 +262,7 @@ internal fun MuiCopySeveral(vm: LiveTvViewModel, channel: LiveChannel, channels:
     }
     MuiChecklist(
         title = stringResource(R.string.mui7_copy_pick_title), subtitle = target.title,
-        rows = channels.map { it.key to "${it.number}  ${it.name}" },
+        rows = channels.map { it.key to "${it.number} · ${it.name}" },
         checked0 = setOf(channel.key),
         onLabel = stringResource(R.string.mui7_copy_picked), offLabel = stringResource(R.string.mui7_copy_not_picked),
         onIcon = Icons.Filled.ContentCopy, offIcon = Icons.Filled.ContentCopy,
@@ -282,7 +282,7 @@ internal fun MuiChannelVisibility(vm: LiveTvViewModel, onBack: () -> Unit, onDon
     val hiddenNow = vm.userState.value.hiddenChannels
     MuiChecklist(
         title = stringResource(R.string.mui7_manage_visibility), subtitle = stringResource(R.string.mui7_vis_ch_hint),
-        rows = all.map { it.key to "${it.number}  ${it.name}" },
+        rows = all.map { it.key to "${it.number} · ${it.name}" },
         checked0 = all.map { it.key }.filter { it !in hiddenNow }.toSet(),
         onLabel = stringResource(R.string.mui7_shown), offLabel = stringResource(R.string.mui7_hidden),
         onIcon = Icons.Filled.Visibility, offIcon = Icons.Filled.VisibilityOff,

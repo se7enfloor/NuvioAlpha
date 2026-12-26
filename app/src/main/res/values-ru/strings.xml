@@ -700,17 +700,9 @@
     <string name="layout_trailer_location_sub">Выберите, где будет воспроизводиться трейлер в Современном макете.</string>
     <string name="layout_trailer_expanded_card">Развернутая карточка</string>
     <string name="layout_trailer_hero_media">Медиа главного блока</string>
-    <string name="layout_preset_compact">Компактный</string>
-    <string name="layout_preset_dense">Плотный</string>
     <string name="layout_preset_standard">Стандартный</string>
-    <string name="layout_preset_balanced">Сбалансированный</string>
-    <string name="layout_preset_comfort">Комфортный</string>
-    <string name="layout_preset_large">Большой</string>
     <string name="layout_preset_sharp">Острые углы</string>
-    <string name="layout_preset_subtle">Мягкие углы</string>
-    <string name="layout_preset_classic">Классический</string>
     <string name="layout_preset_rounded">Скругленный</string>
-    <string name="layout_preset_pill">Овальный</string>
     <string name="layout_card_width">Ширина</string>
     <string name="layout_card_radius">Радиус углов</string>
     <string name="layout_reset_default">Сбросить по умолчанию</string>

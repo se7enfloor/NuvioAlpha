@@ -834,19 +834,11 @@
     <string name="layout_trailer_location_sub">Vyberte, kde sa prehráva trailer v modernom rozložení.</string>
     <string name="layout_trailer_expanded_card">Rozšírená karta</string>
     <string name="layout_trailer_hero_media">Hero médiá</string>
-    <string name="layout_preset_compact">Kompaktné</string>
-    <string name="layout_preset_dense">Husté</string>
     <string name="layout_preset_standard">Štandardné</string>
-    <string name="layout_preset_balanced">Vyvážené</string>
-    <string name="layout_preset_comfort">Komfortné</string>
-    <string name="layout_preset_large">Veľké</string>
     <string name="layout_memory_only_scroll">Iba pamäťové vertikálne rolovanie</string>
     <string name="layout_memory_only_scroll_sub">Preskočiť načítavanie nových obrázkov počas vertikálneho rolovania.</string>
     <string name="layout_preset_sharp">Ostré</string>
-    <string name="layout_preset_subtle">Jemné</string>
-    <string name="layout_preset_classic">Klasické</string>
     <string name="layout_preset_rounded">Zaoblené</string>
-    <string name="layout_preset_pill">Pilulkové</string>
     <string name="layout_card_width">Šírka</string>
     <string name="layout_card_radius">Zaoblenie rohov</string>
     <string name="layout_reset_default">Obnoviť predvolené</string>
@@ -3547,7 +3539,6 @@
     <string name="layout_trailer_subtitles_sub">Zobrazovať titulky pri upútavkách vo vašom preferovanom jazyku titulkov, ak sú k dispozícii.</string>
     <string name="layout_trailer_continue_in_details">Pokračovať v upútavke v detailoch</string>
     <string name="layout_trailer_continue_in_details_sub">Ponechať prehrávanie upútavky po otvorení stránky s detailmi.</string>
-    <string name="layout_trailer_hero_media_no_expand">Médiá na úvodnom banneri (bez rozbalenia)</string>
     <string name="mdblist_subtitle">Konfigurovať externé hodnotenia zobrazené na úvodnom banneri detailov</string>
     <string name="mdblist_rating_order_subtitle">Na modernom banneri sa zobrazia prvé 3 povolené a dostupné hodnotenia. Na zmenu ich poradia použite tlačidlo zmeny poradia.</string>
     <string name="tmdb_season_posters_title">Plagáty sérií</string>

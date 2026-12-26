@@ -442,6 +442,7 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             currentInternalPlayerEngine = resolvedInternalPlayerEngine
             streamAutoPlayModeSetting = settings.streamAutoPlayMode
             streamAutoPlayFallbackActive = settings.streamAutoPlayFallbackActive
+            iptvFallbackActive = settings.fallsBackFrom(com.nuvio.tv.data.iptv.XtreamVodRepository.GROUP_NAME)
             streamAutoPlayFallbackMaxSources = settings.streamAutoPlayFallbackMaxSources
             streamAutoPlayFallbackStartupTimeoutSeconds = settings.streamAutoPlayFallbackStartupTimeoutSeconds
             streamAutoPlayNextEpisodeEnabledSetting = settings.streamAutoPlayNextEpisodeEnabled

@@ -20,6 +20,7 @@ import com.nuvio.tv.data.local.TraktSettingsDataStore
 import com.nuvio.tv.data.local.TrailerSettingsDataStore
 import com.nuvio.tv.domain.model.CardDepthStyle
 import com.nuvio.tv.domain.model.CardDepthSurface
+import com.nuvio.tv.domain.model.CardLightStyle
 import com.nuvio.tv.domain.model.ContinueWatchingCardStyle
 import com.nuvio.tv.domain.model.ContinueWatchingClickAction
 import com.nuvio.tv.domain.model.ContinueWatchingSortMode
@@ -103,6 +104,7 @@ data class LayoutSettingsUiState(
     val showUnairedNextUp: Boolean = true,
     val showPremieresInCw: Boolean = true,
     val showLibraryBadge: Boolean = true,
+    val alignedRowsEnabled: Boolean = false,
     val hideCalendar: Boolean = false,
     val continueWatchingEnabled: Boolean = true,
     val continueWatchingSortMode: ContinueWatchingSortMode = ContinueWatchingSortMode.DEFAULT,
@@ -157,6 +159,7 @@ sealed class LayoutSettingsEvent {
     data class SetPosterCardWidth(val widthDp: Int) : LayoutSettingsEvent()
     data class SetPosterCardCornerRadius(val cornerRadiusDp: Int) : LayoutSettingsEvent()
     data class SetCardDepthEnabled(val enabled: Boolean) : LayoutSettingsEvent()
+    data class SetCardDepthLightStyle(val style: CardLightStyle) : LayoutSettingsEvent()
     data class SetCardDepthEdgeStrength(val strength: Int) : LayoutSettingsEvent()
     data class SetCardDepthSheenStrength(val strength: Int) : LayoutSettingsEvent()
     data class SetCardDepthEdgeCoverage(val coverage: Int) : LayoutSettingsEvent()
@@ -185,6 +188,7 @@ sealed class LayoutSettingsEvent {
     data class SetNextUpFromFurthestEpisode(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetShowUnairedNextUp(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetShowPremieresInCw(val enabled: Boolean) : LayoutSettingsEvent()
+    data class SetAlignedRowsEnabled(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetShowLibraryBadge(val enabled: Boolean) : LayoutSettingsEvent()
     data class SetHideCalendar(val hidden: Boolean) : LayoutSettingsEvent()
     data class SetContinueWatchingEnabled(val enabled: Boolean) : LayoutSettingsEvent()
@@ -508,6 +512,11 @@ class LayoutSettingsViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
+            layoutPreferenceDataStore.alignedRowsEnabled.distinctUntilChanged().collectLatest { enabled ->
+                updateUiStateIfChanged { it.copy(alignedRowsEnabled = enabled) }
+            }
+        }
+        viewModelScope.launch {
             layoutPreferenceDataStore.showLibraryBadge.distinctUntilChanged().collectLatest { enabled ->
                 updateUiStateIfChanged { it.copy(showLibraryBadge = enabled) }
             }
@@ -630,6 +639,7 @@ class LayoutSettingsViewModel @Inject constructor(
             is LayoutSettingsEvent.SetPosterCardWidth -> setPosterCardWidth(event.widthDp)
             is LayoutSettingsEvent.SetPosterCardCornerRadius -> setPosterCardCornerRadius(event.cornerRadiusDp)
             is LayoutSettingsEvent.SetCardDepthEnabled -> setCardDepthEnabled(event.enabled)
+            is LayoutSettingsEvent.SetCardDepthLightStyle -> setCardDepthLightStyle(event.style)
             is LayoutSettingsEvent.SetCardDepthEdgeStrength -> setCardDepthEdgeStrength(event.strength)
             is LayoutSettingsEvent.SetCardDepthSheenStrength -> setCardDepthSheenStrength(event.strength)
             is LayoutSettingsEvent.SetCardDepthEdgeCoverage -> setCardDepthEdgeCoverage(event.coverage)
@@ -656,6 +666,9 @@ class LayoutSettingsViewModel @Inject constructor(
             is LayoutSettingsEvent.SetNextUpFromFurthestEpisode -> setNextUpFromFurthestEpisode(event.enabled)
             is LayoutSettingsEvent.SetShowUnairedNextUp -> setShowUnairedNextUp(event.enabled)
             is LayoutSettingsEvent.SetShowPremieresInCw -> setShowPremieresInCw(event.enabled)
+            is LayoutSettingsEvent.SetAlignedRowsEnabled -> viewModelScope.launch {
+                layoutPreferenceDataStore.setAlignedRowsEnabled(event.enabled)
+            }
             is LayoutSettingsEvent.SetShowLibraryBadge -> setShowLibraryBadge(event.enabled)
             is LayoutSettingsEvent.SetHideCalendar -> setHideCalendar(event.hidden)
             is LayoutSettingsEvent.SetContinueWatchingEnabled -> setContinueWatchingEnabled(event.enabled)
@@ -911,6 +924,13 @@ class LayoutSettingsViewModel @Inject constructor(
         if (_uiState.value.cardDepthStyle.enabled == enabled) return
         viewModelScope.launch {
             layoutPreferenceDataStore.setCardDepthEnabled(enabled)
+        }
+    }
+
+    private fun setCardDepthLightStyle(style: CardLightStyle) {
+        if (_uiState.value.cardDepthStyle.lightStyle == style) return
+        viewModelScope.launch {
+            layoutPreferenceDataStore.setCardDepthLightStyle(style)
         }
     }
 

@@ -399,6 +399,9 @@ class LiveTvViewModel @Inject constructor(
         channels.size to if (options.groupDuplicateChannels) GuideStations.build(channels, options, sources) else null
     }.flowOn(BackgroundWork.channelIndexing)
 
+    /** The lists as last prepared, for looking into a group other than the one the guide is on. */
+    private val readyLists = MutableStateFlow<GuideLists?>(null)
+
     private val guideLists = combine(
         guideFilteredChannels,
         // Only what the lists use: saving the last channel, its picture quality or audio track
@@ -422,7 +425,7 @@ class LiveTvViewModel @Inject constructor(
                 placementSources = channels.all, placementCoverage = channels.placements,
             ) to channels.all.isNotEmpty()
         }
-    }.filterNotNull()
+    }.filterNotNull().onEach { (lists, _) -> readyLists.value = lists }
 
     private val builtUiState = combine(
         guideLists,
@@ -461,6 +464,21 @@ class LiveTvViewModel @Inject constructor(
         }
         if (soft != null && !softRetired) soft else built?.ui ?: LiveTvUiState()
     }.stateIn(viewModelScope, SharingStarted.Eagerly, LiveTvUiState())
+
+    /**
+     * With "Number channels 1, 2, 3… in each group" on: the playing channel's key and its number in
+     * its own group. For a channel opened from outside the guide's group (Quick channels, a reminder).
+     */
+    val playingOwnNumber: StateFlow<Pair<String, Int>?> = combine(
+        readyLists,
+        playbackState.map { it.channelKey }.distinctUntilChanged(),
+        settings.map { it.sequentialNumbers }.distinctUntilChanged(),
+    ) { lists, key, sequential ->
+        if (!sequential || lists == null || key == null) return@combine null
+        val group = ChannelPlacement.groupOf(key) ?: channelByKey(key)?.groupId ?: return@combine null
+        lists.select(group, "", true, exactGroup = true, showKeys = emptySet())
+            .channels.firstOrNull { it.key == key }?.let { key to it.number }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     @OptIn(kotlinx.coroutines.FlowPreview::class)
     private fun startSoftLaunch() {

@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import coil3.memory.MemoryCache
+import com.nuvio.tv.core.artwork.withArtworkChoice
 import com.nuvio.tv.core.image.CustomPosterFallbackInterceptor
 import com.nuvio.tv.domain.model.CatalogRow
 import com.nuvio.tv.domain.model.Collection
@@ -358,6 +359,20 @@ internal fun ModernCarouselItem.catalogCardRequestMetrics(
         base.height * (16f / 9f)
     }
     return base.copy(width = maxOf(base.width, expandedWidth))
+}
+
+/** The card with its title's hand-picked artwork (see [com.nuvio.tv.core.artwork.withArtworkChoice]). */
+internal fun ModernCarouselItem.withArtworkChoice(choice: com.nuvio.tv.core.artwork.ArtworkChoice?): ModernCarouselItem {
+    val meta = metaPreview
+    if (meta == null || choice == null || choice.isEmpty) return this
+    val backdrop = choice.backdrop?.takeIf { it.isNotBlank() } ?: heroPreview.backdrop
+    return copy(
+        metaPreview = meta.copy(background = meta.background ?: backdrop).withArtworkChoice(choice),
+        heroPreview = heroPreview.copy(
+            backdrop = backdrop,
+            logo = choice.logo?.takeIf { it.isNotBlank() } ?: heroPreview.logo
+        )
+    )
 }
 
 internal fun ModernCarouselItem.cardImageFallbackUrl(landscapeCustomPoster: Boolean): String? =

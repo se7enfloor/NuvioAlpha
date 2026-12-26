@@ -22,10 +22,12 @@ data class IptvChannelChoices(
     /** Provider movies / episodes offered in the stream list next to the addons. */
     val vodInStreams: Boolean = true,
     /** Where the IPTV group goes in the stream list: [VodPosition]. */
-    val vodPosition: String = VodPosition.FIRST
+    val vodPosition: String = VodPosition.BY_RESOLUTION
 )
 
 object VodPosition {
+    /** Each copy among the addons' sources, by its resolution. */
+    const val BY_RESOLUTION = "BY_RESOLUTION"
     const val FIRST = "FIRST"
     const val AFTER_FIRST = "AFTER_FIRST"
     const val LAST = "LAST"
@@ -64,7 +66,7 @@ class IptvChannelPreferences @Inject constructor(
     private fun read(profileId: Int): IptvChannelChoices = prefs(profileId).run {
         IptvChannelChoices(
             vodInStreams = getBoolean(KEY_VOD_IN_STREAMS, true),
-            vodPosition = getString(KEY_VOD_POSITION, null) ?: VodPosition.FIRST
+            vodPosition = getString(KEY_VOD_POSITION, null) ?: VodPosition.BY_RESOLUTION
         )
     }
 

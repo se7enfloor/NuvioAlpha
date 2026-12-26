@@ -65,4 +65,26 @@ class RowStyleDraftTest {
         assertNull(RowStyleDraft(RowStyleKind.TITLED_STRIP).rowSize(RowStyleKind.TITLED_STRIP))
         assertNull(RowStyleDraft(RowStyleKind.SPOTLIGHT_POSTER).rowSize(RowStyleKind.POSTER))
     }
+
+    @Test
+    fun `a collection has small cards and a size in its general look`() {
+        RowSizes.update(mapOf("row" to RowSize.SMALL))
+        val draft = RowStyleDraft.startingAt(RowStyleKind.DEFAULT, null, "row", isCollection = true)
+        assertEquals(listOf(RowStyleSetting.SIZE), draft.settings)
+        assertEquals(RowSize.SMALL, draft.size)
+        assertEquals(RowSize.MEDIUM, draft.stepped(RowStyleSetting.SIZE, 1).rowSize(RowStyleKind.DEFAULT))
+        // A poster row has neither.
+        val poster = RowStyleDraft.startingAt(RowStyleKind.DEFAULT, null, "row")
+        assertEquals(emptyList<RowStyleSetting>(), poster.settings)
+        assertNull(poster.rowSize(RowStyleKind.DEFAULT))
+    }
+
+    @Test
+    fun `cards that follow the screen height have no size in a collection either`() {
+        listOf(RowStyleKind.EXPANDING_POSTER, RowStyleKind.SPOTLIGHT_POSTER).forEach { kind ->
+            val draft = RowStyleDraft.startingAt(kind, null, "row", isCollection = true)
+            assertEquals(listOf(RowStyleSetting.SELECTOR), draft.settings)
+            assertNull(draft.rowSize(RowStyleKind.DEFAULT))
+        }
+    }
 }

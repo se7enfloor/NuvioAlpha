@@ -203,7 +203,7 @@
     <string name="iptv_guide_channel_name">Channel name</string>
     <string name="iptv_guide_channel_name_or_id">Channel name or ID</string>
     <string name="iptv_guide_channel_name_or_number">Channel name or number</string>
-    <string name="iptv_guide_channel_title">"%1$d  %2$s"</string>
+    <string name="iptv_guide_channel_title">"%1$d · %2$s"</string>
     <string name="iptv_guide_clear_recent">Clear recently watched</string>
     <string name="iptv_guide_closed_while_starting">Live TV closed while %1$s was starting last time, so it wasn\'t started again. Pick it to try again.</string>
     <string name="iptv_guide_copied_channels_one">Copied %1$d channel to %2$s</string>
@@ -599,7 +599,7 @@
     <string name="iptv_settings_4k_fhd_hd_or_sd_next_to_channels">"4K, FHD, HD or SD next to channels you\'ve watched"</string>
     <string name="iptv_settings_a_channel_list_from_the_m3u_link_your">"A channel list from the M3U link your provider gave you"</string>
     <string name="iptv_settings_a_clock_in_the_corner_while_you_watch">"A clock in the corner while you watch. With player controls: only on the info panel."</string>
-    <string name="iptv_settings_a_red_outline_around_the_channel_you_re">"A red outline around the channel you\'re watching"</string>
+    <string name="iptv_settings_a_red_outline_around_the_channel_you_re">"A mark on the channel you\'re watching"</string>
     <string name="iptv_settings_a_soft_dark_box_behind_the_time_so">"A soft dark box behind the time, so it\'s easy to read on bright pictures"</string>
     <string name="iptv_settings_account_details">"Account: %1$s"</string>
     <string name="iptv_settings_adaptive_live_buffer">Adaptive Live TV Buffer</string>
@@ -829,7 +829,7 @@
     <string name="iptv_settings_how_far_the_guide_reaches">"How far the guide reaches"</string>
     <string name="iptv_settings_how_live_tv_shows_up_in_the_rest">"How Live TV shows up in the rest of Nuvio"</string>
     <string name="iptv_settings_how_long_the_show_info_stays_on_screen">"How long the show info stays on screen after changing channel or pressing OK"</string>
-    <string name="iptv_settings_how_often_channel_lists_are_downloaded_again_from">"How often channel lists are downloaded again from your providers"</string>
+    <string name="iptv_settings_how_often_channel_lists_are_downloaded_again_from">"How often channel, movie and series lists are downloaded again from their providers"</string>
     <string name="iptv_settings_how_often_tv_listings_are_downloaded_again">"How often TV listings are downloaded again"</string>
     <string name="iptv_settings_how_the_group_list_is_sorted_your_order">"How the group list is sorted. Your order follows Reorder Groups; anything you haven\'t moved stays in playlist order."</string>
     <string name="iptv_settings_how_the_guide_looks_and_behaves_while_you">"How the guide looks and behaves while you\'re browsing"</string>
@@ -944,7 +944,7 @@
     <string name="iptv_settings_opening_live_tv">"Opening Live TV"</string>
     <string name="iptv_settings_opening_live_tv_changing_channels_the_info_bar">"Opening Live TV, changing channels, the info bar"</string>
     <string name="iptv_settings_opening_live_tv_starts_the_channel_you_watched">"Opening Live TV starts the channel you watched last in the preview window"</string>
-    <string name="iptv_settings_outline_the_playing_channel">"Outline the Playing Channel"</string>
+    <string name="iptv_settings_outline_the_playing_channel">"Mark the Playing Channel"</string>
     <string name="iptv_settings_overlay_keep_list_open_when_changing_channel">"Keep Lists Open When Changing Channel"</string>
     <string name="iptv_settings_overlay_mode">"Overlay Mode"</string>
     <string name="iptv_settings_overlay_show_schedule_and_details_beside_the_list">"Overlay: Show Schedule and Details Beside the List"</string>
@@ -1230,7 +1230,7 @@
     <string name="livetv_backups_also_showing">Also showing %1$s</string>
     <string name="livetv_backups_cancel_recording">Cancel recording</string>
     <string name="livetv_backups_change_number">Change channel number…</string>
-    <string name="livetv_backups_channel_title">"%1$d  %2$s"</string>
+    <string name="livetv_backups_channel_title">"%1$d · %2$s"</string>
     <string name="livetv_backups_copy_to_group">Copy to group…</string>
     <string name="livetv_backups_copy_to_title">Copy \"%1$s\" to…</string>
     <string name="livetv_backups_edit_channel">Edit channel</string>
@@ -1501,6 +1501,9 @@
     <string name="mui_disp_sequential_note">In each group\'s order</string>
     <string name="mui_disp_show_info">Show info panel</string>
     <string name="mui_disp_show_info_note">Off: more channels fit</string>
+    <string name="mui_disp_top_size">Top size</string>
+    <string name="iptv_settings_guide_top_size">Info Panel &amp; Preview Size</string>
+    <string name="iptv_settings_guide_top_size_summary">Small fits more channels, Large shows a bigger picture and more of the description</string>
     <string name="mui_disp_smaller_top">Smaller top</string>
     <string name="mui_disp_smaller_top_note">One-line info panel</string>
     <string name="mui_disp_subtitle">Changes show behind as you go</string>

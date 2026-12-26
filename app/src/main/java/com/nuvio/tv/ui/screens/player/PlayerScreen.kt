@@ -1411,6 +1411,7 @@ fun PlayerScreen(
             episodeTitle = uiState.currentEpisodeTitle,
             description = uiState.description,
             hasNextEpisode = uiState.nextEpisode?.hasAired == true,
+            playbackPaused = !uiState.isPlaying && !uiState.isExoBufferingWithPlayIntent,
             onRestart = {
                 closeInfoPanel()
                 viewModel.onEvent(PlayerEvent.OnSeekTo(0L))

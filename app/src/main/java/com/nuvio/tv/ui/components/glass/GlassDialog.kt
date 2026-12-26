@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogWindowProvider
@@ -271,6 +272,10 @@ internal fun QuickRow(
     onClick: () -> Unit,
     accent: Color,
     modifier: Modifier = Modifier,
+    /** [PillRowEnd] when [trailing] is a pill, so that it follows the row's own rounding. */
+    endPadding: Dp = 12.dp,
+    /** False while something inside the row shows the focus instead of the row. */
+    showsFocus: Boolean = true,
     /** Drawn at the end of the row, in the row's text colour. */
     trailing: (@Composable (color: Color, focused: Boolean) -> Unit)? = null,
     leading: (@Composable () -> Unit)? = null
@@ -291,22 +296,26 @@ internal fun QuickRow(
         shape = ClickableSurfaceDefaults.shape(shape),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (selected) selectedFill else Color.Transparent,
-            focusedContainerColor = if (selected) selectedFill else accent.copy(alpha = 0.16f),
-            pressedContainerColor = accent.copy(alpha = 0.24f),
+            focusedContainerColor = when {
+                selected -> selectedFill
+                showsFocus -> accent.copy(alpha = 0.16f)
+                else -> Color.Transparent
+            },
+            pressedContainerColor = if (showsFocus) accent.copy(alpha = 0.24f) else Color.Transparent,
             disabledContainerColor = Color.Transparent,
             contentColor = textColor,
             focusedContentColor = textColor,
             pressedContentColor = textColor
         ),
         border = ClickableSurfaceDefaults.border(
-            focusedBorder = Border(BorderStroke(1.5.dp, accent), shape = shape)
+            focusedBorder = if (showsFocus) Border(BorderStroke(1.5.dp, accent), shape = shape) else Border.None
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp),
+                .padding(start = 12.dp, end = endPadding),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (leading != null) {

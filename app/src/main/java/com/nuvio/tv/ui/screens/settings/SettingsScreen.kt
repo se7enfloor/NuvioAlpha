@@ -2,6 +2,8 @@
 
 package com.nuvio.tv.ui.screens.settings
 
+import com.nuvio.tv.ui.screens.profile.ProfileAction
+import com.nuvio.tv.ui.screens.account.AccountSettingsContent
 import com.nuvio.tv.ui.util.isRtlLayout
 import com.nuvio.tv.ui.screens.party.PartySettingsContent
 import com.nuvio.tv.ui.screens.party.PartyViewModel
@@ -50,7 +52,6 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sync
@@ -112,8 +113,7 @@ private enum class IntegrationSettingsSection {
     Usenet,
     Tmdb,
     MdbList,
-    AnimeSkip,
-    Iptv
+    AnimeSkip
 }
 
 internal enum class SettingsSectionDestination {
@@ -159,12 +159,12 @@ private sealed interface ExperienceModeLoadState {
 
 @Composable
 private fun settingsSectionSpec(category: SettingsCategory): SettingsSectionSpec = when (category) {
-    SettingsCategory.ACCOUNT -> SettingsSectionSpec(category, stringResource(R.string.settings_account), Icons.Default.Person, destination = SettingsSectionDestination.Inline)
-    SettingsCategory.PROFILES -> SettingsSectionSpec(category, stringResource(R.string.settings_profiles), Icons.Default.People, destination = SettingsSectionDestination.Inline)
+    SettingsCategory.ACCOUNT -> SettingsSectionSpec(category, stringResource(R.string.settings_account_profiles), Icons.Default.Person, destination = SettingsSectionDestination.Inline)
     SettingsCategory.WATCH_PARTY -> SettingsSectionSpec(category, stringResource(R.string.party_title), Icons.Rounded.Groups, destination = SettingsSectionDestination.Inline)
     SettingsCategory.APPEARANCE -> SettingsSectionSpec(category, stringResource(R.string.appearance_title), Icons.Default.Palette, destination = SettingsSectionDestination.Inline)
     SettingsCategory.LAYOUT -> SettingsSectionSpec(category, stringResource(R.string.settings_layout), Icons.Default.GridView, destination = SettingsSectionDestination.Inline)
     SettingsCategory.CONTENT_DISCOVERY -> SettingsSectionSpec(category, stringResource(R.string.settings_content_discovery), Icons.Default.Explore, destination = SettingsSectionDestination.Inline)
+    SettingsCategory.IPTV -> SettingsSectionSpec(category, stringResource(R.string.iptv_title), Icons.Default.LiveTv, destination = SettingsSectionDestination.Inline)
     SettingsCategory.PLAYBACK -> SettingsSectionSpec(category, stringResource(R.string.settings_playback), Icons.Rounded.PlayArrow, destination = SettingsSectionDestination.Inline)
     SettingsCategory.INTEGRATION -> SettingsSectionSpec(category, stringResource(R.string.settings_integration), Icons.Default.Link, destination = SettingsSectionDestination.Inline)
     SettingsCategory.TRACKING -> SettingsSectionSpec(category, stringResource(R.string.settings_tracking_title), Icons.Default.Sync, destination = SettingsSectionDestination.Inline)
@@ -182,7 +182,7 @@ fun SettingsScreen(
     onNavigateToCatalogOrder: () -> Unit = {},
     onNavigateToCollections: () -> Unit = {},
     onNavigateToAuthQrSignIn: () -> Unit = {},
-    onNavigateToManageProfiles: () -> Unit = {},
+    onNavigateToManageProfiles: (ProfileAction, Int?) -> Unit = { _, _ -> },
     onNavigateToSupportersContributors: () -> Unit = {},
     onNavigateToLicensesAttributions: () -> Unit = {},
     onNavigateToWatchParty: () -> Unit = {},
@@ -236,10 +236,10 @@ fun SettingsScreen(
         mapOf(
             SettingsCategory.APPEARANCE to FocusRequester(),
             SettingsCategory.EXPERIENCE to FocusRequester(),
-            SettingsCategory.PROFILES to FocusRequester(),
             SettingsCategory.WATCH_PARTY to FocusRequester(),
             SettingsCategory.LAYOUT to FocusRequester(),
             SettingsCategory.CONTENT_DISCOVERY to FocusRequester(),
+            SettingsCategory.IPTV to FocusRequester(),
             SettingsCategory.INTEGRATION to FocusRequester(),
             SettingsCategory.TRACKING to FocusRequester(),
             SettingsCategory.PLAYBACK to FocusRequester(),
@@ -255,7 +255,9 @@ fun SettingsScreen(
     val integrationTmdbFocusRequester = remember { FocusRequester() }
     val integrationMdbListFocusRequester = remember { FocusRequester() }
     val integrationAnimeSkipFocusRequester = remember { FocusRequester() }
-    var integrationSection by remember { mutableStateOf(IntegrationSettingsSection.Hub) }
+    var integrationSection by remember {
+        mutableStateOf(IntegrationSettingsSection.Hub)
+    }
     var integrationHubReturnSection by remember { mutableStateOf(IntegrationSettingsSection.Hub) }
     var pendingContentFocusCategory by remember { mutableStateOf<SettingsCategory?>(null) }
     var pendingContentFocusRequestId by remember { mutableLongStateOf(0L) }
@@ -868,7 +870,7 @@ private fun SettingsDetailPane(
     integrationTmdbFocusRequester: FocusRequester,
     integrationMdbListFocusRequester: FocusRequester,
     integrationAnimeSkipFocusRequester: FocusRequester,
-    onNavigateToManageProfiles: () -> Unit,
+    onNavigateToManageProfiles: (ProfileAction, Int?) -> Unit,
     onNavigateToAddons: () -> Unit,
     onNavigateToPlugins: () -> Unit,
     onNavigateToCatalogOrder: () -> Unit,
@@ -883,14 +885,6 @@ private fun SettingsDetailPane(
             experienceModeViewModel = experienceModeViewModel,
             initialFocusRequester = if (allowDetailAutofocus) {
                 contentFocusRequesters[SettingsCategory.EXPERIENCE]
-            } else {
-                null
-            }
-        )
-        SettingsCategory.PROFILES -> ProfileSettingsContent(
-            onManageProfiles = onNavigateToManageProfiles,
-            initialFocusRequester = if (allowDetailAutofocus) {
-                contentFocusRequesters[SettingsCategory.PROFILES]
             } else {
                 null
             }
@@ -954,6 +948,13 @@ private fun SettingsDetailPane(
                 experienceModeViewModel = experienceModeViewModel
             )
         }
+        SettingsCategory.IPTV -> IptvSettingsContent(
+            initialFocusRequester = if (allowDetailAutofocus) {
+                contentFocusRequesters[SettingsCategory.IPTV]
+            } else {
+                null
+            }
+        )
         SettingsCategory.INTEGRATION -> IntegrationSettingsContent(
             selectedSection = integrationSection,
             onSelectSection = onSelectIntegrationSection,
@@ -994,8 +995,10 @@ private fun SettingsDetailPane(
                 null
             }
         )
-        SettingsCategory.ACCOUNT -> AccountSettingsInline(
+        SettingsCategory.ACCOUNT -> AccountSettingsContent(
             onNavigateToAuthQrSignIn = onNavigateToAuthQrSignIn,
+            onManageProfile = onNavigateToManageProfiles,
+            onNavigateToWatchParty = onNavigateToWatchParty,
             initialFocusRequester = if (allowDetailAutofocus) {
                 contentFocusRequesters[SettingsCategory.ACCOUNT]
             } else {
@@ -1040,6 +1043,7 @@ private fun EssentialAdvancedSettingsContent(
                     Modifier
                 }
             )
+            OpenOnSettingsRow()
         }
     }
 
@@ -1049,37 +1053,6 @@ private fun EssentialAdvancedSettingsContent(
             onConfirm = { experienceModeViewModel.setMode(ExperienceMode.ADVANCED) },
             onDismiss = { showConfirmation = false }
         )
-    }
-}
-
-@Composable
-private fun AccountSettingsInline(
-    onNavigateToAuthQrSignIn: () -> Unit,
-    initialFocusRequester: FocusRequester?
-) {
-    val accountViewModel: com.nuvio.tv.ui.screens.account.AccountViewModel = hiltViewModel()
-    val accountUiState by accountViewModel.uiState.collectAsStateWithLifecycle()
-
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
-    ) {
-        SettingsDetailHeader(
-            title = stringResource(R.string.settings_account),
-            subtitle = stringResource(R.string.settings_account_section_subtitle)
-        )
-        SettingsGroupCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-        ) {
-            com.nuvio.tv.ui.screens.account.AccountSettingsContent(
-                uiState = accountUiState,
-                viewModel = accountViewModel,
-                onNavigateToAuthQrSignIn = onNavigateToAuthQrSignIn,
-                initialFocusRequester = initialFocusRequester
-            )
-        }
     }
 }
 
@@ -1100,7 +1073,6 @@ private fun IntegrationSettingsContent(
     BackHandler(enabled = selectedSection != IntegrationSettingsSection.Hub) {
         onSelectSection(IntegrationSettingsSection.Hub)
     }
-    val iptvFocusRequester = remember { FocusRequester() }
     val hubEntryFocusRequester = when (hubReturnSection) {
         IntegrationSettingsSection.Hub ->
             initialFocusRequester ?: hubFocusRequester
@@ -1109,11 +1081,21 @@ private fun IntegrationSettingsContent(
         IntegrationSettingsSection.Tmdb -> tmdbFocusRequester
         IntegrationSettingsSection.MdbList -> mdbListFocusRequester
         IntegrationSettingsSection.AnimeSkip -> animeSkipFocusRequester
-        IntegrationSettingsSection.Iptv -> iptvFocusRequester
     }
     val hubEntryTargetSection = hubReturnSection.takeIf {
         it != IntegrationSettingsSection.Hub
     } ?: IntegrationSettingsSection.Debrid
+
+    // The pane's own requester too, so whoever asks the pane for focus lands on the same entry.
+    val hubEntryModifier = Modifier
+        .focusRequester(hubEntryFocusRequester)
+        .then(
+            if (initialFocusRequester != null && initialFocusRequester !== hubEntryFocusRequester) {
+                Modifier.focusRequester(initialFocusRequester)
+            } else {
+                Modifier
+            }
+        )
 
     LaunchedEffect(selectedSection, autoFocusEnabled) {
         if (!autoFocusEnabled) return@LaunchedEffect
@@ -1124,7 +1106,6 @@ private fun IntegrationSettingsContent(
             IntegrationSettingsSection.Tmdb -> tmdbFocusRequester
             IntegrationSettingsSection.MdbList -> mdbListFocusRequester
             IntegrationSettingsSection.AnimeSkip -> animeSkipFocusRequester
-            IntegrationSettingsSection.Iptv -> iptvFocusRequester
         }
         runCatching { requester.requestFocus() }
     }
@@ -1158,7 +1139,7 @@ private fun IntegrationSettingsContent(
                                     leadingIcon = Icons.Default.CloudDownload,
                                     onClick = { onSelectSection(IntegrationSettingsSection.Debrid) },
                                     modifier = if (hubEntryTargetSection == IntegrationSettingsSection.Debrid) {
-                                        Modifier.focusRequester(hubEntryFocusRequester)
+                                        hubEntryModifier
                                     } else {
                                         Modifier
                                     }
@@ -1171,7 +1152,7 @@ private fun IntegrationSettingsContent(
                                     leadingIcon = Icons.Default.Dns,
                                     onClick = { onSelectSection(IntegrationSettingsSection.Usenet) },
                                     modifier = if (hubEntryTargetSection == IntegrationSettingsSection.Usenet) {
-                                        Modifier.focusRequester(hubEntryFocusRequester)
+                                        hubEntryModifier
                                     } else {
                                         Modifier
                                     }
@@ -1184,7 +1165,7 @@ private fun IntegrationSettingsContent(
                                     leadingRawIconRes = R.raw.mdblist_tmdb,
                                     onClick = { onSelectSection(IntegrationSettingsSection.Tmdb) },
                                     modifier = if (hubEntryTargetSection == IntegrationSettingsSection.Tmdb) {
-                                        Modifier.focusRequester(hubEntryFocusRequester)
+                                        hubEntryModifier
                                     } else {
                                         Modifier
                                     }
@@ -1197,7 +1178,7 @@ private fun IntegrationSettingsContent(
                                     leadingRawIconRes = R.raw.mdblist_logo,
                                     onClick = { onSelectSection(IntegrationSettingsSection.MdbList) },
                                     modifier = if (hubEntryTargetSection == IntegrationSettingsSection.MdbList) {
-                                        Modifier.focusRequester(hubEntryFocusRequester)
+                                        hubEntryModifier
                                     } else {
                                         Modifier
                                     }
@@ -1210,20 +1191,7 @@ private fun IntegrationSettingsContent(
                                     leadingIcon = Icons.Default.FastForward,
                                     onClick = { onSelectSection(IntegrationSettingsSection.AnimeSkip) },
                                     modifier = if (hubEntryTargetSection == IntegrationSettingsSection.AnimeSkip) {
-                                        Modifier.focusRequester(hubEntryFocusRequester)
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                            }
-                            item(key = "integration_hub_iptv") {
-                                SettingsActionRow(
-                                    title = stringResource(R.string.iptv_title),
-                                    subtitle = stringResource(R.string.iptv_settings_subtitle),
-                                    leadingIcon = Icons.Default.LiveTv,
-                                    onClick = { onSelectSection(IntegrationSettingsSection.Iptv) },
-                                    modifier = if (hubEntryTargetSection == IntegrationSettingsSection.Iptv) {
-                                        Modifier.focusRequester(hubEntryFocusRequester)
+                                        hubEntryModifier
                                     } else {
                                         Modifier
                                     }
@@ -1262,10 +1230,6 @@ private fun IntegrationSettingsContent(
             AnimeSkipSettingsContent(
                 initialFocusRequester = animeSkipFocusRequester
             )
-        }
-
-        IntegrationSettingsSection.Iptv -> {
-            IptvSettingsContent(initialFocusRequester = iptvFocusRequester)
         }
     }
 }

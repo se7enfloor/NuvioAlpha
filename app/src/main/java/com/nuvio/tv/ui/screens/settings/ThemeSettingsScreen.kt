@@ -74,6 +74,7 @@ import com.nuvio.tv.domain.model.AppTheme
 import com.nuvio.tv.domain.model.CustomThemeColors
 import com.nuvio.tv.domain.model.GlassTone
 import com.nuvio.tv.domain.model.SettingsUiStyle
+import com.nuvio.tv.ui.components.LaunchAnimationStyle
 import com.nuvio.tv.ui.components.NuvioDialog
 import com.nuvio.tv.ui.screens.detail.requestFocusAfterFrames
 import com.nuvio.tv.ui.theme.ThemeColors
@@ -108,6 +109,10 @@ fun ThemeSettingsContent(
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showGlassToneDialog by remember { mutableStateOf(false) }
     var showAppIconDialog by remember { mutableStateOf(false) }
+    var showLaunchAnimationDialog by remember { mutableStateOf(false) }
+    val settingsContext = LocalContext.current
+    var launchSound by remember { mutableStateOf(LaunchAnimationStyle.isSoundOn(settingsContext)) }
+    var neonLaunch by remember { mutableStateOf(LaunchAnimationStyle.isNeon(settingsContext)) }
     var showCustomThemeDialog by remember(uiState.customThemeGradientEnabled) { mutableStateOf(false) }
     var restoreCustomThemeFocus by remember { mutableStateOf(false) }
     var appIconConfirmation by remember { mutableStateOf<AppIconOption?>(null) }
@@ -325,6 +330,21 @@ fun ThemeSettingsContent(
                         showAppIconDialog = true
                     }
                 )
+                SettingsActionRow(
+                    title = stringResource(R.string.appearance_launch_animation),
+                    subtitle = stringResource(R.string.appearance_launch_animation_subtitle),
+                    value = stringResource(launchAnimationLabel(neonLaunch)),
+                    onClick = { showLaunchAnimationDialog = true }
+                )
+                SettingsToggleRow(
+                    title = stringResource(R.string.appearance_launch_sound),
+                    subtitle = stringResource(R.string.appearance_launch_sound_subtitle),
+                    checked = launchSound,
+                    onToggle = {
+                        launchSound = !launchSound
+                        LaunchAnimationStyle.setSoundOn(settingsContext, launchSound)
+                    }
+                )
             }
 
             // Ortam modu is an idle-screen behaviour, so it now lives under Gelişmiş.
@@ -355,6 +375,14 @@ fun ThemeSettingsContent(
                     checked = uiState.wideHeroEnabled,
                     onToggle = {
                         viewModel.onEvent(ThemeSettingsEvent.SetWideHeroEnabled(!uiState.wideHeroEnabled))
+                    }
+                )
+                SettingsToggleRow(
+                    title = stringResource(R.string.layout_hero_grow),
+                    subtitle = stringResource(R.string.layout_hero_grow_sub),
+                    checked = uiState.heroGrowEnabled,
+                    onToggle = {
+                        viewModel.onEvent(ThemeSettingsEvent.SetHeroGrowEnabled(!uiState.heroGrowEnabled))
                     }
                 )
                 SettingsToggleRow(
@@ -430,6 +458,20 @@ fun ThemeSettingsContent(
                 showGlassToneDialog = false
             },
             onDismiss = { showGlassToneDialog = false }
+        )
+    }
+
+    if (showLaunchAnimationDialog) {
+        SettingsSingleChoiceDialog(
+            title = stringResource(R.string.appearance_launch_animation),
+            options = listOf(false, true).map { SettingsPickerOption(it, stringResource(launchAnimationLabel(it))) },
+            selectedValue = neonLaunch,
+            onOptionSelected = {
+                neonLaunch = it
+                LaunchAnimationStyle.setNeon(settingsContext, it)
+                showLaunchAnimationDialog = false
+            },
+            onDismiss = { showLaunchAnimationDialog = false }
         )
     }
 
@@ -690,6 +732,9 @@ private val AccentThemeSwatchBrush = androidx.compose.ui.graphics.Brush.sweepGra
         androidx.compose.ui.graphics.Color(0xFF3E8EF7), androidx.compose.ui.graphics.Color(0xFF9B5DE5), androidx.compose.ui.graphics.Color(0xFFE5484D)
     )
 )
+
+private fun launchAnimationLabel(neon: Boolean): Int =
+    if (neon) R.string.launch_animation_neon else R.string.launch_animation_moving
 
 private val GlassTone.labelRes: Int
     get() = when (this) {

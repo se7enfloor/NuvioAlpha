@@ -132,7 +132,7 @@ internal fun ModernHomeRowsList(
     showLabels: Boolean,
     posterCardCornerRadius: Dp,
     focusedPosterBackdropTrailerMuted: Boolean,
-    effectiveExpandEnabled: Boolean,
+    posterExpandEnabled: Boolean,
     effectiveAutoplayEnabled: Boolean,
     /** Spotlight and expanding-poster rows play trailers in their cards. */
     rowStyleTrailersEnabled: Boolean,
@@ -180,6 +180,8 @@ internal fun ModernHomeRowsList(
 
     val rowFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
     val stableItemFocusRequestersByRow = remember { mutableMapOf<String, StableRef<MutableMap<Int, FocusRequester>>>() }
+
+    val rowLanding = remember { RowLanding() }
 
     val density = LocalDensity.current
     val context = LocalContext.current
@@ -364,13 +366,13 @@ internal fun ModernHomeRowsList(
                     ) return@onPreviewKeyEvent true
                     if (event.type == KeyEventType.KeyDown &&
                         event.key == Key.DirectionUp &&
-                        effectiveExpandEnabled &&
+                        posterExpandEnabled &&
                         expandedCatalogFocusKey.value != null &&
                         activeRowKey.value == firstRowKey
                     ) return@onPreviewKeyEvent true
                     if (event.type == KeyEventType.KeyDown &&
                         event.key == Key.DirectionDown &&
-                        effectiveExpandEnabled &&
+                        posterExpandEnabled &&
                         expandedCatalogFocusKey.value != null &&
                         activeRowKey.value == lastRowKey
                     ) return@onPreviewKeyEvent true
@@ -379,7 +381,7 @@ internal fun ModernHomeRowsList(
                     if (blockLeftOnFirstExpandedItem &&
                         event.type == KeyEventType.KeyDown &&
                         event.key == blockKey &&
-                        effectiveExpandEnabled &&
+                        posterExpandEnabled &&
                         expandedCatalogFocusKey.value != null &&
                         activeItemIndex.value == 0
                     ) return@onPreviewKeyEvent true
@@ -420,7 +422,7 @@ internal fun ModernHomeRowsList(
                         val targetRow = carouselRows.list.getOrNull(targetRowIndex)
                         if (targetRow == null) null
                         else {
-                            val savedIdx = (focusedItemByRowMap[targetRow.key] ?: 0)
+                            val savedIdx = (rowLanding.landOn(targetRow.key) ?: focusedItemByRowMap[targetRow.key] ?: 0)
                                 .coerceIn(0, (targetRow.items.list.size - 1).coerceAtLeast(0))
                             latestOnActiveRowKeyChange.value(targetRow.key)
                             latestOnActiveItemIndexChange.value(savedIdx)
@@ -522,6 +524,14 @@ internal fun ModernHomeRowsList(
                 }
                 val isExpandRow = row.decoration == com.nuvio.tv.domain.model.HomeRowDecoration.EXPAND
                 val expandCardHeight = screenHeightDp * EXPAND_ROW_CARD_HEIGHT_FRACTION
+                val cardExpansion = homeCardExpansion(
+                    decoration = row.decoration,
+                    isLandscape = row.useLandscapePosters ?: useLandscapePosters,
+                    expandEnabled = posterExpandEnabled,
+                    trailerEnabled = effectiveAutoplayEnabled,
+                    rowStyleTrailersEnabled = rowStyleTrailersEnabled,
+                    trailerTarget = trailerPlaybackTarget
+                )
                 val isSpotlightRow = row.decoration == com.nuvio.tv.domain.model.HomeRowDecoration.SPOTLIGHT
                 val spotlightCardHeight = screenHeightDp * SPOTLIGHT_ROW_CARD_HEIGHT_FRACTION
                 val rowBottomPx = remember { mutableFloatStateOf(Float.MAX_VALUE) }
@@ -564,9 +574,13 @@ internal fun ModernHomeRowsList(
                         // Expanding-poster rows always widen; their trailer plays in the card. Spotlight
                         // cards play it inside the card too (both only with rowStyleTrailersEnabled); their "expanded" width is their own, so they
                         // do not grow.
-                        effectiveExpandEnabled = effectiveExpandEnabled || isExpandRow || isSpotlightRow,
+                        effectiveExpandEnabled = cardExpansion.isActive,
                         effectiveAutoplayEnabled = if (isExpandRow || isSpotlightRow) rowStyleTrailersEnabled else effectiveAutoplayEnabled,
-                        trailerPlaybackTarget = if (isExpandRow || isSpotlightRow) FocusedPosterTrailerPlaybackTarget.EXPANDED_CARD else trailerPlaybackTarget,
+                        trailerPlaybackTarget = if (cardExpansion.trailerInCard) {
+                            FocusedPosterTrailerPlaybackTarget.EXPANDED_CARD
+                        } else {
+                            FocusedPosterTrailerPlaybackTarget.HERO_MEDIA
+                        },
                         expandedCatalogFocusKey = expandedCatalogFocusKey,
                         expandedTrailerPreviewUrl = expandedTrailerPreviewUrl,
                         expandedTrailerPreviewAudioUrl = expandedTrailerPreviewAudioUrl,
@@ -610,6 +624,7 @@ internal fun ModernHomeRowsList(
                         },
                         sharedPlaceholderShimmerOffsetState = sharedPlaceholderShimmerOffsetState,
                         isVerticalRowsScrollingState = isVerticalRowsScrollingState,
+                        rowLanding = rowLanding,
                         itemFocusRequesters = stableItemFocusRequestersByRow.getOrPut(row.key) {
                             StableRef(mutableMapOf())
                         }

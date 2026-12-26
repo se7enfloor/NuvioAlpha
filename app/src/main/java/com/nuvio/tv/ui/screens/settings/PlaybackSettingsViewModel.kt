@@ -54,7 +54,8 @@ class PlaybackSettingsViewModel @Inject constructor(
     private val torrentSettings: TorrentSettings,
     private val torrentService: TorrentService,
     private val usenetSourceSettings: com.nuvio.tv.core.usenet.UsenetSourceSettings,
-    private val layoutPreferenceDataStore: com.nuvio.tv.data.local.LayoutPreferenceDataStore
+    private val layoutPreferenceDataStore: com.nuvio.tv.data.local.LayoutPreferenceDataStore,
+    private val iptvAccounts: com.nuvio.tv.data.iptv.XtreamRepository
 ) : ViewModel() {
 
     val playerSettings: Flow<PlayerSettings> = playerSettingsDataStore.playerSettings
@@ -88,6 +89,8 @@ class PlaybackSettingsViewModel @Inject constructor(
             .distinct()
             .sorted()
     }
+    /** IPTV fork: offered among the allowed sources only with an account to play from. */
+    val hasIptvAccount: Flow<Boolean> = iptvAccounts.accounts.map { list -> list.any { it.enabled } }
     val enabledPluginNames: Flow<List<String>> = combine(
         pluginManager.pluginsEnabled,
         pluginManager.scrapers

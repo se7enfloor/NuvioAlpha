@@ -38,6 +38,7 @@ fun EssentialPlaybackSettingsContent(
     var showSubtitleLanguageDialog by remember { mutableStateOf(false) }
     var showAudioLanguageDialog by remember { mutableStateOf(false) }
     var showDecoderPriorityDialog by remember { mutableStateOf(false) }
+    var showStreamSelectionDialog by remember { mutableStateOf(false) }
     var showP2pConsentDialog by remember { mutableStateOf(false) }
     val settings = playerSettings
 
@@ -67,15 +68,7 @@ fun EssentialPlaybackSettingsContent(
                             StreamAutoPlayMode.RECOMMENDED -> stringResource(R.string.stream_recommended)
                             null -> ""
                         },
-                        onClick = {
-                            val current = settings?.streamAutoPlayMode ?: StreamAutoPlayMode.MANUAL
-                            val next = if (current == StreamAutoPlayMode.MANUAL) {
-                                StreamAutoPlayMode.FIRST_STREAM
-                            } else {
-                                StreamAutoPlayMode.MANUAL
-                            }
-                            coroutineScope.launch { viewModel.setStreamAutoPlayMode(next) }
-                        },
+                        onClick = { showStreamSelectionDialog = true },
                         enabled = settings != null,
                         modifier = if (initialFocusRequester != null) {
                             Modifier.focusRequester(initialFocusRequester)
@@ -184,6 +177,17 @@ fun EssentialPlaybackSettingsContent(
         SettingsVerticalScrollIndicators(state = listState)
     }
 
+    if (showStreamSelectionDialog && settings != null) {
+        StreamAutoPlayModeDialog(
+            selectedMode = settings.streamAutoPlayMode,
+            offerRegex = false,
+            onModeSelected = { mode ->
+                coroutineScope.launch { viewModel.setStreamAutoPlayMode(mode) }
+                showStreamSelectionDialog = false
+            },
+            onDismiss = { showStreamSelectionDialog = false }
+        )
+    }
     if (showSubtitleLanguageDialog && settings != null) {
         LanguageSelectionDialog(
             title = stringResource(R.string.essential_subtitle_language),

@@ -1,5 +1,8 @@
 package com.nuvio.tv.ui.screens.home
 
+import com.nuvio.tv.ui.components.HeroGrow
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import com.nuvio.tv.ui.theme.UiEffects
 import com.nuvio.tv.ui.theme.NuvioMotion
 
@@ -450,6 +453,24 @@ internal fun ModernHeroMediaLayer(
 
     var heroMediaRect by remember { mutableStateOf<Rect?>(null) }
     val wideHeroMedia by UiEffects.wideHero.collectAsState()
+    val growOwner = remember { Any() }
+    SideEffect {
+        val bounds = heroMediaRect
+        val url = displayedBackdrop
+        HeroGrow.publish(
+            growOwner,
+            if (wideHeroMedia && bounds != null && !url.isNullOrBlank()) {
+                HeroGrow.Source(url, bounds, requestWidthPx, requestHeightPx) {
+                    !isFullScreen() && transitionProgressState.value == 0f && latestHeroAlpha.value() > 0.99f
+                }
+            } else {
+                null
+            }
+        )
+    }
+    DisposableEffect(growOwner) {
+        onDispose { HeroGrow.publish(growOwner, null) }
+    }
     Box(
         modifier = modifier.onGloballyPositioned { coordinates ->
             val rect = Rect(coordinates.positionInWindow(), coordinates.size.toSize())
@@ -1003,12 +1024,12 @@ internal const val HOME_HERO_TRAILER_OWNER = "home_hero"
  * same picture without a shade: opaque at the start edge, clear at 55% of the screen's width, and
  * downwards from 20% to 68% of its height, both along an S curve.
  */
-private const val WIDE_HERO_SIDE_FADE_END = 0.355f
-private const val WIDE_HERO_BOTTOM_FADE_START = 0.284f
-private const val WIDE_HERO_BOTTOM_FADE_END = 0.973f
+internal const val WIDE_HERO_SIDE_FADE_END = 0.355f
+internal const val WIDE_HERO_BOTTOM_FADE_START = 0.284f
+internal const val WIDE_HERO_BOTTOM_FADE_END = 0.973f
 
 /** [color] from opaque to clear, or the other way, along an S curve (smoothstep). */
-private fun smoothFadeStops(color: Color, fadeOut: Boolean): Array<Pair<Float, Color>> =
+internal fun smoothFadeStops(color: Color, fadeOut: Boolean): Array<Pair<Float, Color>> =
     Array(SMOOTH_FADE_STEPS + 1) { step ->
         val t = step / SMOOTH_FADE_STEPS.toFloat()
         val eased = t * t * (3f - 2f * t)

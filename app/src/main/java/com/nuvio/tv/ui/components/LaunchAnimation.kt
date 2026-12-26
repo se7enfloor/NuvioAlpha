@@ -27,9 +27,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -66,15 +68,33 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 private val IconSize = 288.dp
-private val OpeningSize = 220.dp
+// NuvioTV fork: 95% of upstream's 220 dp. The Alpha splash logos are drawn that much smaller in their files, because
+// Android cuts the splash icon to a circle and the tip of the alpha stuck out of it.
+private val OpeningSize = 209.dp
 private val WordmarkSize = 352.dp
 private val SpinnerOffset = 96.dp
 private const val OPENING_HOLD_MS = 350L
 private const val WORDMARK_REVEAL = 0.42f
 
-internal class LaunchAnimationState(@param:RawRes val resource: Int, @param:DrawableRes val icon: Int) {
+private const val NEON_FIRST_FRAME_LIMIT_MS = 6_000L
+private const val NEON_WINDOW_LIMIT_MS = 2_500L
+
+internal class LaunchAnimationState(
+    @param:RawRes val resource: Int,
+    @param:DrawableRes val icon: Int,
+    /** NuvioTV fork: the neon launch, when it is chosen in settings. */
+    val neon: NeonLaunchPlayer? = null,
+    val sound: LaunchSound? = null
+) {
     val windowEntered = CompletableDeferred<Unit>()
     var playing by mutableStateOf(true)
+    /** The neon launch fades itself out; the splash overlay waits for it. */
+    var neonLeaving by mutableStateOf(neon != null)
+
+    /** For the usual animation. It also stands in for a neon launch that failed, whose sound would not fit it. */
+    fun startLogoSound() {
+        if (neon == null) sound?.start()
+    }
 }
 
 /**
@@ -84,6 +104,11 @@ internal class LaunchAnimationState(@param:RawRes val resource: Int, @param:Draw
  */
 @Composable
 internal fun LaunchAnimation(state: LaunchAnimationState, fadingOut: Boolean, modifier: Modifier = Modifier) {
+    // If the neon launch cannot be shown, the usual animation takes over below.
+    if (state.neon != null && state.neonLeaving) {
+        NeonLaunchAnimation(state, state.neon, fadingOut, modifier)
+        return
+    }
     val appContext = LocalContext.current.applicationContext
     val surfaceSupported by produceState<Boolean?>(null) {
         value = withContext(Dispatchers.Default) { LaunchAnimationGpu.surfaceSupported(appContext) }
@@ -105,6 +130,85 @@ internal fun LaunchAnimation(state: LaunchAnimationState, fadingOut: Boolean, mo
                 modifier = Modifier.size(IconSize)
             )
         }
+    }
+}
+
+/** NuvioTV fork: shows [player] above the window. Compose only draws the solid logo until its first frame. */
+@Composable
+private fun NeonLaunchAnimation(
+    state: LaunchAnimationState,
+    player: NeonLaunchPlayer,
+    fadingOut: Boolean,
+    modifier: Modifier
+) {
+    val context = LocalContext.current
+    var surfaceShowing by remember { mutableStateOf(false) }
+    DisposableEffect(player) {
+        LaunchAnimationGpu.markSurfaceStarted(context.applicationContext)
+        player.setListener(
+            NeonLaunchPlayer.Listener(
+                onFirstFrame = { surfaceShowing = true },
+                onLit = { state.playing = false },
+                onBegin = { state.sound?.start() },
+                onLeave = { state.sound?.end() },
+                onGone = {
+                    state.playing = false
+                    state.neonLeaving = false
+                },
+                onFailed = { state.neonLeaving = false }
+            )
+        )
+        onDispose {
+            player.release()
+            LaunchAnimationGpu.markSurfaceFinished(context.applicationContext)
+            // Taken off the screen halfway: a released player reports nothing more, so end the launch here.
+            if (state.neonLeaving) {
+                state.playing = false
+                state.neonLeaving = false
+            }
+        }
+    }
+    LaunchedEffect(fadingOut) {
+        if (fadingOut) player.leave()
+    }
+    // The first surface frame can be ready about a second before the system splash goes away.
+    LaunchedEffect(player) {
+        snapshotFlow { surfaceShowing }.first { it }
+        withTimeoutOrNull(NEON_WINDOW_LIMIT_MS) { state.windowEntered.await() }
+        withFrameNanos { }
+        player.begin()
+    }
+    // Keys are swallowed while the launch plays, so it must not outlive a surface that never appears.
+    LaunchedEffect(player) {
+        delay(NEON_FIRST_FRAME_LIMIT_MS)
+        if (!surfaceShowing) {
+            state.playing = false
+            state.neonLeaving = false
+        }
+    }
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .then(if (surfaceShowing) Modifier else Modifier.background(colorResource(R.color.splash_background))),
+        contentAlignment = Alignment.Center
+    ) {
+        if (!surfaceShowing) {
+            Image(
+                painter = painterResource(state.icon),
+                contentDescription = stringResource(R.string.cd_nuvio_logo),
+                modifier = Modifier.size(IconSize)
+            )
+        }
+        AndroidView(
+            factory = { viewContext ->
+                SurfaceView(viewContext).apply {
+                    setZOrderOnTop(true)
+                    holder.setFormat(PixelFormat.TRANSLUCENT)
+                    holder.addCallback(player)
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }
 
@@ -154,6 +258,7 @@ private fun SurfaceLaunchAnimation(state: LaunchAnimationState, fadingOut: Boole
         opening.join()
         if (duration != null) {
             val finished = CompletableDeferred<Unit>()
+            state.startLogoSound()
             player.play(duration) { finished.complete(Unit) }
             finished.await()
         } else {
@@ -242,6 +347,8 @@ private fun WindowLaunchAnimation(state: LaunchAnimationState, modifier: Modifie
         val loadedComposition = loaded.await()
         opening.join()
         if (loadedComposition != null) {
+            // This path follows the device's animation speed; the sound cannot, so it only plays at normal speed.
+            if ((coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f) == 1f) state.startLogoSound()
             progress.animateTo(1f, tween(loadedComposition.duration.roundToInt(), easing = LinearEasing))
         }
         state.playing = false

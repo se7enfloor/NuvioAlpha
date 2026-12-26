@@ -164,20 +164,8 @@ fun ModernHomeContent(
     val alwaysShowLandscapeClearlogo = uiState.alwaysShowLandscapeClearlogo
     val fullScreenBackdrop = uiState.modernHeroFullScreenBackdropEnabled
     val trailerPlaybackTarget = uiState.focusedPosterBackdropTrailerPlaybackTarget
-    val effectiveAutoplayEnabled =
-        uiState.focusedPosterBackdropTrailerEnabled &&
-            (useLandscapePosters || uiState.focusedPosterBackdropExpandEnabled)
-    val landscapeExpandedCardMode =
-        useLandscapePosters &&
-            effectiveAutoplayEnabled &&
-            trailerPlaybackTarget == FocusedPosterTrailerPlaybackTarget.EXPANDED_CARD
-    val effectiveExpandEnabled =
-        (uiState.focusedPosterBackdropExpandEnabled && !useLandscapePosters) ||
-            landscapeExpandedCardMode
-    val shouldActivateFocusedPosterFlow =
-        effectiveExpandEnabled ||
-            (effectiveAutoplayEnabled &&
-                trailerPlaybackTarget != FocusedPosterTrailerPlaybackTarget.EXPANDED_CARD)
+    val effectiveAutoplayEnabled = uiState.focusedPosterBackdropTrailerEnabled
+    val posterExpandEnabled = uiState.focusedPosterBackdropExpandEnabled
     val presentation = modernPresentation
     val carouselRows = presentation.rows
     // Cards of "expanding poster" rows: they widen whatever the global focused-poster
@@ -331,10 +319,6 @@ fun ModernHomeContent(
     val restoredFromSavedState = remember { mutableStateOf(false) }
     val skipSavedVerticalScroll = remember { focusContinueWatchingOnReturn.value }
     val optionsItem = remember { mutableStateOf<ContinueWatchingItem?>(null) }
-    // Long press on a collection card: the small / medium / large menu of its row (key, title).
-    val rowSizeMenuState = remember { mutableStateOf<Pair<String, String>?>(null) }
-    val rowSizeDialogState = remember { mutableStateOf<Pair<String, String>?>(null) }
-    val openRowSizeMenu: (String, String) -> Unit = remember { { key, title -> rowSizeMenuState.value = key to title } }
     val lastFocusedContinueWatchingIndex = remember { mutableIntStateOf(-1) }
     val lastHeroNavigationAtMs = remember { mutableLongStateOf(0L) }
     val heroFocusSettleDelayMs = remember { mutableLongStateOf(MODERN_HERO_FOCUS_DEBOUNCE_MS) }
@@ -343,6 +327,9 @@ fun ModernHomeContent(
     val focusedCatalogSelection = remember { mutableStateOf<FocusedCatalogSelection?>(null) }
     var lastRequestedTrailerFocusKey by remember { mutableStateOf<String?>(null) }
     val expandedCatalogFocusKey = remember { mutableStateOf<String?>(null) }
+    // Cards whose trailer delay has passed: the one playing in the hero, and the plain card playing its own.
+    val heroTrailerFocusKey = remember { mutableStateOf<String?>(null) }
+    val cardTrailerFocusKey = remember { mutableStateOf<String?>(null) }
     val focusedHeroMediaNonce = remember { mutableIntStateOf(0) }
     var endedCollectionHeroVideoPlaybackKey by remember { mutableStateOf<String?>(null) }
     var endedHeroTrailerFocusKey by remember { mutableStateOf<String?>(null) }
@@ -428,6 +415,21 @@ fun ModernHomeContent(
     // An open options window holds the card as it is: nothing expands behind it, and closing it
     // does not collapse a card that was already expanded.
     val expansionHeldByWindow = remember { booleanArrayOf(false) }
+    val trailerHeldByWindow = remember { booleanArrayOf(false) }
+    val expansionOf: (String) -> HomeCardExpansion? = { focusKey ->
+        carouselRows.list
+            .firstOrNull { row -> row.items.list.any { (it.payload as? ModernPayload.Catalog)?.focusKey == focusKey } }
+            ?.let { row ->
+                homeCardExpansion(
+                    decoration = row.decoration,
+                    isLandscape = row.useLandscapePosters ?: useLandscapePosters,
+                    expandEnabled = posterExpandEnabled,
+                    trailerEnabled = effectiveAutoplayEnabled,
+                    rowStyleTrailersEnabled = uiState.rowStyleTrailersEnabled,
+                    trailerTarget = trailerPlaybackTarget
+                )
+            }
+    }
     IsolatedReadScope {
         val windowOpen = com.nuvio.tv.ui.components.OpenWindows.anyOpen
         LaunchedEffect(
@@ -435,7 +437,8 @@ fun ModernHomeContent(
             // In a widened expanding-poster row a key press must not re-arm the expansion: the
             // selection lags focus, so re-arming marked the card focus was leaving.
             if (wideExpandRowKey.value == null) expansionInteractionNonce.intValue else -1,
-            shouldActivateFocusedPosterFlow,
+            posterExpandEnabled,
+            effectiveAutoplayEnabled,
             cardTrailerFocusKeys,
             trailerPlaybackTarget,
             uiState.focusedPosterBackdropExpandDelaySeconds,
@@ -460,7 +463,6 @@ fun ModernHomeContent(
             }
             // Always clear first so sidebar open / selection change collapses immediately.
             expandedCatalogFocusKey.value = null
-            endedHeroTrailerFocusKey = null
             val focusedExpandRowKey = focusedCatalogSelection.value?.focusKey?.let { expandRowKeyByFocusKey[it] }
             if (focusedExpandRowKey == null || focusedExpandRowKey != wideExpandRowKey.value || isSidebarExpanded.value) {
                 wideExpandRowKey.value = null
@@ -468,8 +470,8 @@ fun ModernHomeContent(
             val selection = focusedCatalogSelection.value ?: return@LaunchedEffect
             val inExpandRow = focusedExpandRowKey != null
             val inSpotlightRow = selection.focusKey in spotlightRowFocusKeys
-            val activeFlow = shouldActivateFocusedPosterFlow || inExpandRow || inSpotlightRow
-            if (!activeFlow) return@LaunchedEffect
+            val expansion = expansionOf(selection.focusKey)
+            if (expansion?.isActive != true) return@LaunchedEffect
             if (isSidebarExpanded.value) return@LaunchedEffect
             if (verticalRowListState.isScrollInProgress) return@LaunchedEffect
             if (selection.payload !is ModernPayload.Catalog) return@LaunchedEffect
@@ -481,21 +483,58 @@ fun ModernHomeContent(
             // Expanding-poster rows widen almost at once; the trailer waits inside the card.
             val expansionDelayMs = if (inExpandRow) {
                 EXPAND_ROW_WIDEN_DELAY_MS
-            } else if (inSpotlightRow) {
+            } else if (inSpotlightRow || !expansion.widens) {
+                // The card keeps its width; it only plays its trailer.
                 (uiState.trailerDelaySeconds.coerceAtLeast(0) * 1000L).coerceAtLeast(150L)
             } else {
                 (uiState.focusedPosterBackdropExpandDelaySeconds.coerceAtLeast(0) * 1000L).coerceAtLeast(150L)
             }
             delay(expansionDelayMs)
             if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
-            if (activeFlow &&
-                !isSidebarExpanded.value &&
+            if (!isSidebarExpanded.value &&
                 !verticalRowListState.isScrollInProgress &&
                 focusedCatalogSelection.value?.focusKey == selection.focusKey
             ) {
                 expandedCatalogFocusKey.value = selection.focusKey
                 if (inExpandRow) wideExpandRowKey.value = focusedExpandRowKey
+                if (inSpotlightRow) cardTrailerFocusKey.value = selection.focusKey
             }
+        }
+
+        // The trailer of a plain row waits for its own delay, whatever the card does.
+        LaunchedEffect(
+            focusedCatalogSelection.value?.focusKey,
+            expansionInteractionNonce.intValue,
+            posterExpandEnabled,
+            effectiveAutoplayEnabled,
+            trailerPlaybackTarget,
+            cardTrailerFocusKeys,
+            uiState.trailerDelaySeconds,
+            verticalRowListState.isScrollInProgress,
+            isSidebarExpanded.value,
+            windowOpen
+        ) {
+            val focusKey = focusedCatalogSelection.value?.focusKey
+            val stillDue = focusKey != null && !isSidebarExpanded.value &&
+                (heroTrailerFocusKey.value == focusKey || cardTrailerFocusKey.value == focusKey)
+            if (windowOpen) {
+                trailerHeldByWindow[0] = true
+                if (stillDue) return@LaunchedEffect
+            } else if (trailerHeldByWindow[0]) {
+                trailerHeldByWindow[0] = false
+                if (stillDue) return@LaunchedEffect
+            }
+            heroTrailerFocusKey.value = null
+            cardTrailerFocusKey.value = null
+            endedHeroTrailerFocusKey = null
+            if (windowOpen || focusKey == null || !effectiveAutoplayEnabled || isSidebarExpanded.value) return@LaunchedEffect
+            if (focusKey in cardTrailerFocusKeys || verticalRowListState.isScrollInProgress) return@LaunchedEffect
+            if (focusedCatalogSelection.value?.payload !is ModernPayload.Catalog) return@LaunchedEffect
+            val expansion = expansionOf(focusKey) ?: return@LaunchedEffect
+            delay((uiState.trailerDelaySeconds.coerceAtLeast(0) * 1000L).coerceAtLeast(150L))
+            if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
+            if (focusedCatalogSelection.value?.focusKey != focusKey) return@LaunchedEffect
+            if (expansion.trailerInCard) cardTrailerFocusKey.value = focusKey else heroTrailerFocusKey.value = focusKey
         }
 
         LaunchedEffect(
@@ -982,19 +1021,20 @@ fun ModernHomeContent(
                 }
             }
 
-            val expandedFocusedSelectionState = remember {
+            val cardTrailerUrlsState = remember(trailerPreviewUrls, trailerPreviewAudioUrls) {
                 derivedStateOf {
-                    focusedCatalogSelection.value
+                    val selection = focusedCatalogSelection.value
                         ?.takeIf { it.focusKey == expandedCatalogFocusKey.value }
-                        ?.takeIf { it.payload is ModernPayload.Catalog }
+                    val itemId = (selection?.payload as? ModernPayload.Catalog)?.itemId
+                    itemId?.let { trailerPreviewUrls[it] } to itemId?.let { trailerPreviewAudioUrls[it] }
                 }
             }
 
             val heroTrailerUrlsState = remember(trailerPreviewUrls, trailerPreviewAudioUrls) {
                 derivedStateOf {
-                    val expandedFocusedSelection = expandedFocusedSelectionState.value
-                        ?.takeIf { it.focusKey != endedHeroTrailerFocusKey }
-                    val itemId = (expandedFocusedSelection?.payload as? ModernPayload.Catalog)?.itemId
+                    val selection = focusedCatalogSelection.value
+                        ?.takeIf { it.focusKey == heroTrailerFocusKey.value && it.focusKey != endedHeroTrailerFocusKey }
+                    val itemId = (selection?.payload as? ModernPayload.Catalog)?.itemId
                     val url = itemId?.let { trailerPreviewUrls[it] }
                     val audioUrl = itemId?.let { trailerPreviewAudioUrls[it] }
                     url to audioUrl
@@ -1022,7 +1062,6 @@ fun ModernHomeContent(
                 expandModeState,
                 isScrollStoppedState,
                 effectiveAutoplayEnabled,
-                trailerPlaybackTarget,
                 heroTrailerUrlsState,
                 isSidebarExpanded,
                 isRapidHorizontalNav
@@ -1033,7 +1072,6 @@ fun ModernHomeContent(
                         !isSidebarExpanded.value &&
                         !com.nuvio.tv.ui.components.OpenWindows.anyOpen &&
                         !isRapidHorizontalNav.value &&
-                        trailerPlaybackTarget != FocusedPosterTrailerPlaybackTarget.EXPANDED_CARD &&
                         // An expanding-poster card plays its trailer itself, never in the hero.
                         // The hero is hidden on expanding / spotlight rows, so its trailer stays off.
                         !expandModeState.value &&
@@ -1271,7 +1309,7 @@ fun ModernHomeContent(
                     if (shouldPlayCollectionHeroVideoState.value && playbackKey != null) {
                         endedCollectionHeroVideoPlaybackKey = playbackKey
                     } else {
-                        endedHeroTrailerFocusKey = expandedCatalogFocusKey.value
+                        endedHeroTrailerFocusKey = heroTrailerFocusKey.value
                     }
                 }
             }
@@ -1384,8 +1422,8 @@ fun ModernHomeContent(
                     onRowItemFocusedPassedDown.value.invoke(rowKey, index, isCw)
                 }
             }
-            val stableExpandedTrailerPreviewUrl = remember(heroTrailerUrlsState) { { heroTrailerUrlsState.value.first } }
-            val stableExpandedTrailerPreviewAudioUrl = remember(heroTrailerUrlsState) { { heroTrailerUrlsState.value.second } }
+            val stableExpandedTrailerPreviewUrl = remember(cardTrailerUrlsState) { { cardTrailerUrlsState.value.first } }
+            val stableExpandedTrailerPreviewAudioUrl = remember(cardTrailerUrlsState) { { cardTrailerUrlsState.value.second } }
             val stableEnrichedPreviews = remember(enrichedPreviews) { derivedStateOf { enrichedPreviews.value.asStable() } }
             val stableTrailerPreviewUrls = remember(trailerPreviewUrls) { trailerPreviewUrls.asStable() }
             val stableTrailerPreviewAudioUrls = remember(trailerPreviewAudioUrls) { trailerPreviewAudioUrls.asStable() }
@@ -1397,9 +1435,10 @@ fun ModernHomeContent(
             val stableOnPreloadAdjacentItem = remember(onPreloadAdjacentItem) { { item: MetaPreview -> onPreloadAdjacentItem(item) } }
 
             androidx.compose.runtime.CompositionLocalProvider(
-                LocalRowSizeRequest provides openRowSizeMenu,
+                LocalRowStyleRequest provides onOpenRowStyle,
                 LocalExpandRowTrailerDelayMs provides uiState.trailerDelaySeconds.coerceAtLeast(0) * 1000L,
-                LocalWideExpandRowKey provides wideExpandRowKey
+                LocalWideExpandRowKey provides wideExpandRowKey,
+                LocalCardTrailerFocusKey provides cardTrailerFocusKey
             ) {
                 ModernHomeRowsList(
                     carouselRows = carouselRows,
@@ -1444,7 +1483,7 @@ fun ModernHomeContent(
                     showLabels = uiState.posterLabelsEnabled,
                     posterCardCornerRadius = posterCardCornerRadius,
                     focusedPosterBackdropTrailerMuted = uiState.focusedPosterBackdropTrailerMuted,
-                    effectiveExpandEnabled = effectiveExpandEnabled,
+                    posterExpandEnabled = posterExpandEnabled,
                     effectiveAutoplayEnabled = effectiveAutoplayEnabled,
                     rowStyleTrailersEnabled = uiState.rowStyleTrailersEnabled,
                     trailerPlaybackTarget = trailerPlaybackTarget,
@@ -1485,37 +1524,6 @@ fun ModernHomeContent(
                         .onFocusChanged { contentHasFocus.value = it.hasFocus }
                 )
             }
-    }
-
-    // A collection card is not a title: its long press offers the row's own settings,
-    // floating next to the card like the poster menu.
-    val rowSizeMenu = rowSizeMenuState.value
-    if (rowSizeMenu != null) {
-        val strRowStyle = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.home_row_style)
-        val strCardSize = androidx.compose.ui.res.stringResource(com.nuvio.tv.R.string.row_size_title)
-        PosterQuickLook(
-            title = rowSizeMenu.second,
-            meta = null,
-            actions = listOf(
-                QuickAction(label = strRowStyle, icon = QuickIcons.RowStyle) {
-                    rowSizeMenuState.value = null
-                    onOpenRowStyle(rowSizeMenu.first)
-                },
-                QuickAction(label = strCardSize, icon = QuickIcons.CardSize) {
-                    rowSizeMenuState.value = null
-                    rowSizeDialogState.value = rowSizeMenu
-                }
-            ),
-            onDismiss = { rowSizeMenuState.value = null }
-        )
-    }
-    val rowSizeDialog = rowSizeDialogState.value
-    if (rowSizeDialog != null) {
-        com.nuvio.tv.ui.components.RowSizeDialog(
-            title = rowSizeDialog.second,
-            rowKey = LocalRowSizeKeyPrefix.current + rowSizeDialog.first,
-            onDismiss = { rowSizeDialogState.value = null }
-        )
     }
 
     val selectedOptionsItem = optionsItem.value

@@ -108,4 +108,35 @@ class EmbeddedSubtitleStartTest {
         assertEquals(false, decide("en"))
         assertEquals(false, decide("tur", picked = remembered("tur")))
     }
+
+    @Test
+    fun `the add-on search shows only while an add-on subtitle can still be chosen`() {
+        fun searching(
+            subtitles: List<TrackInfo> = emptyList(),
+            selected: Int = -1,
+            audio: TrackInfo = english,
+            scanned: Boolean = true,
+            pickedByUser: Boolean = false,
+            loading: Boolean = true
+        ): Boolean {
+            val (controller, base) = controller(listOf(audio))
+            every { controller.hasScannedTextTracksOnce } returns scanned
+            every { controller.isUserExplicitSubtitleSelection } returns pickedByUser
+            return controller.isSearchingAddonSubtitle(
+                base.copy(
+                    subtitleTracks = subtitles,
+                    selectedSubtitleTrackIndex = selected,
+                    isLoadingAddonSubtitles = loading
+                )
+            )
+        }
+        assertEquals(true, searching())
+        assertEquals(false, searching(loading = false))
+        assertEquals(false, searching(scanned = false))
+        assertEquals(false, searching(audio = turkishAudio))
+        assertEquals(false, searching(listOf(english, turkishSub), selected = 1))
+        // Another language only stands in until the add-ons answer, unless the user chose it.
+        assertEquals(true, searching(listOf(english, turkishSub), selected = 0))
+        assertEquals(false, searching(listOf(english, turkishSub), selected = 0, pickedByUser = true))
+    }
 }

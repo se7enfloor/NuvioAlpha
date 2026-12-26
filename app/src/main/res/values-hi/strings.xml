@@ -439,17 +439,9 @@
     <string name="layout_trailer_location_sub">मॉडर्न होम में ट्रेलर प्रिव्यू कहाँ चलेगा चुनें।</string>
     <string name="layout_trailer_expanded_card">विस्तारित कार्ड</string>
     <string name="layout_trailer_hero_media">हीरो मीडिया</string>
-    <string name="layout_preset_compact">कॉम्पैक्ट</string>
-    <string name="layout_preset_dense">डेंस</string>
     <string name="layout_preset_standard">स्टैंडर्ड</string>
-    <string name="layout_preset_balanced">बैलेंस्ड</string>
-    <string name="layout_preset_comfort">कंफर्ट</string>
-    <string name="layout_preset_large">लार्ज</string>
     <string name="layout_preset_sharp">शार्प</string>
-    <string name="layout_preset_subtle">सबटल</string>
-    <string name="layout_preset_classic">क्लासिक</string>
     <string name="layout_preset_rounded">राउंडेड</string>
-    <string name="layout_preset_pill">पिल</string>
     <string name="layout_card_width">चौड़ाई</string>
     <string name="layout_card_radius">कॉर्नर रेडियस</string>
     <string name="layout_reset_default">डिफ़ॉल्ट पर रीसेट करें</string>

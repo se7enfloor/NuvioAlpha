@@ -90,6 +90,9 @@ class BackgroundTrailerController @Inject constructor() {
     private var transferTimeoutJob: Job? = null
     private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    val activeOwner: String?
+        get() = owners.lastOrNull()
+
     val activeRequest: BackgroundTrailerRequest?
         get() = owners.lastOrNull()?.let { requests[it] }
 

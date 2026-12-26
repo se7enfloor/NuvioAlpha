@@ -271,9 +271,8 @@ fun FolderDetailScreen(
     }
 
     val posterOptionsState by viewModel.posterOptions.state.collectAsStateWithLifecycle()
-    if (posterOptionsState.target == null && posterOptionsRowKey != null) {
-        LaunchedEffect(Unit) { posterOptionsRowKey = null }
-    }
+    // Not cleared while no dialog is open: the dialog opens only after its lookups, so the row would
+    // be forgotten before it shows. Every long press in a Modern row sets the key again.
     val styleableRowKey = posterOptionsRowKey.takeIf {
         uiState.viewMode == FolderViewMode.FOLLOW_LAYOUT && uiState.homeLayout == HomeLayout.MODERN
     }

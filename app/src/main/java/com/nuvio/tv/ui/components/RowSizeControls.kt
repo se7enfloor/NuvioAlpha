@@ -1,120 +1,126 @@
 package com.nuvio.tv.ui.components
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
+import android.view.KeyEvent
+import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.tv.material3.Icon
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.nuvio.tv.ui.components.glass.Button
-import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.MaterialTheme
+import androidx.compose.ui.unit.sp
+import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import com.nuvio.tv.R
 import com.nuvio.tv.core.layout.RowSize
 import com.nuvio.tv.core.layout.RowSizes
+import com.nuvio.tv.ui.components.glass.QuickRow
 import com.nuvio.tv.ui.theme.NuvioTheme
 import kotlinx.coroutines.launch
 
 /**
- * Small / medium / large for the cards of one home row. Applies at once, so the row behind the
- * menu shows the new size while it is still open.
+ * Small / medium / large for the cards of one home row, as a line of its long-press menu. It names
+ * the current size like any other line; OK opens the pill in its place, left and right slide between
+ * the sizes, and OK or Back closes it again. Applies at once, so the row behind the menu shows the
+ * new size while it is still open.
  */
 @Composable
-fun RowSizeSelector(rowKey: String, focusRequester: FocusRequester? = null) {
+fun RowSizeSelector(
+    rowKey: String,
+    modifier: Modifier = Modifier,
+    /** In a menu whose other lines have one, so that the names line up. */
+    icon: ImageVector? = null
+) {
     val sizes by RowSizes.state.collectAsState()
     val current = sizes[rowKey] ?: RowSize.MEDIUM
     val scope = rememberCoroutineScope()
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = stringResource(R.string.row_size_title),
-            style = MaterialTheme.typography.labelLarge,
-            color = NuvioTheme.colors.TextSecondary,
-            modifier = Modifier.padding(start = 10.dp, top = 10.dp)
-        )
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            RowSize.entries.forEach { size ->
-                val selected = size == current
-                val label = stringResource(
-                    when (size) {
-                        RowSize.SMALL -> R.string.row_size_small
-                        RowSize.MEDIUM -> R.string.row_size_medium
-                        RowSize.LARGE -> R.string.row_size_large
-                    }
-                )
-                // Three equal segments: no focus growth and the tick as an icon beside the label,
-                // so the chosen one keeps its size and its text on one line.
-                Button(
-                    onClick = { scope.launch { RowSizes.save(rowKey, size) } },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .then(if (selected && focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                    scale = ButtonDefaults.scale(focusedScale = 1f),
-                    colors = ButtonDefaults.colors(
-                        containerColor = if (selected) NuvioTheme.colors.Secondary.copy(alpha = 0.28f) else NuvioTheme.colors.BackgroundCard,
-                        contentColor = NuvioTheme.colors.TextPrimary,
-                        focusedContainerColor = NuvioTheme.colors.FocusFill,
-                        focusedContentColor = NuvioTheme.colors.OnFocusFill
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (selected) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                        }
-                        Text(
-                            text = label,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+    val options = RowSize.entries
+    fun pick(size: RowSize) {
+        if (size != RowSizes.of(rowKey)) scope.launch { RowSizes.save(rowKey, size) }
+    }
+    val value = stringResource(current.label)
+    var open by remember { mutableStateOf(false) }
+    // Ahead of the window's own Back.
+    BackHandler(enabled = open) { open = false }
+    QuickRow(
+        label = stringResource(R.string.row_size_title),
+        onClick = { open = !open },
+        accent = NuvioTheme.colors.Secondary,
+        endPadding = if (open) PillRowEnd else 12.dp,
+        showsFocus = !open,
+        modifier = modifier
+            .onPreviewKeyEvent { event ->
+                if (!open) return@onPreviewKeyEvent false
+                val native = event.nativeKeyEvent
+                val step = when (native.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> -1
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> 0
+                    else -> return@onPreviewKeyEvent false
                 }
+                if (native.action == KeyEvent.ACTION_DOWN && step != 0 && native.repeatCount == 0) {
+                    options.getOrNull(RowSizes.of(rowKey).ordinal + step)?.let { pick(it) }
+                }
+                true
+            },
+        leading = icon?.let {
+            {
+                Icon(
+                    imageVector = it,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.9f),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        },
+        trailing = { color, focused ->
+            if (!open) {
+                Text(
+                    text = "$value ›",
+                    color = color.copy(alpha = if (focused) 1f else 0.6f),
+                    fontSize = 13.sp,
+                    maxLines = 1
+                )
+            } else SlidingPill(
+                count = options.size,
+                selected = current.ordinal,
+                focused = true,
+                ringed = true,
+                width = 194.dp,
+                height = 30.dp,
+                modifier = Modifier.clearAndSetSemantics { contentDescription = value }
+            ) { index, color, chosen ->
+                Text(
+                    text = stringResource(options[index].label),
+                    color = color,
+                    fontSize = 13.sp,
+                    fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
             }
         }
-    }
+    )
 }
 
-/** The long-press menu of a row that has no other options (a collection row). */
-@Composable
-fun RowSizeDialog(title: String, rowKey: String, onDismiss: () -> Unit) {
-    val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
-    NuvioDialog(
-        onDismiss = onDismiss,
-        title = title,
-        menu = true
-    ) {
-        RowSizeSelector(rowKey = rowKey, focusRequester = focusRequester)
+private val RowSize.label: Int
+    @StringRes get() = when (this) {
+        RowSize.SMALL -> R.string.row_size_small
+        RowSize.MEDIUM -> R.string.row_size_medium
+        RowSize.LARGE -> R.string.row_size_large
     }
-}

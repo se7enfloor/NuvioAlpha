@@ -704,20 +704,14 @@ private fun GearTile(
     }
 }
 
-/** An on / off switch: green when on. */
+/** An on / off switch, in the live TV accent when on. */
 @Composable
 internal fun Switch(on: Boolean, focused: Boolean) {
-    val track = when {
-        on -> com.nuvio.tv.livetv.mui.Mui.accent
-        focused -> Color(0xFF9CA3AF)
-        else -> Color.White.copy(alpha = 0.22f)
-    }
-    Box(Modifier.width(34.dp).height(20.dp).clip(RoundedCornerShape(10.dp)).background(track)) {
-        Box(
-            Modifier.align(if (on) Alignment.CenterEnd else Alignment.CenterStart).padding(2.dp)
-                .size(16.dp).clip(CircleShape).background(if (on) com.nuvio.tv.livetv.mui.Mui.onAccent else Color.White)
-        )
-    }
+    com.nuvio.tv.ui.components.SlidingSwitch(
+        checked = on,
+        accent = com.nuvio.tv.livetv.mui.Mui.accent,
+        onAccent = com.nuvio.tv.livetv.mui.Mui.onAccent
+    )
 }
 
 /** "Off", "1 list" or "N lists": what Quick Channels is set to. */

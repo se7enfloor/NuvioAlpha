@@ -355,6 +355,31 @@ internal fun shouldTreatAsNaturalPlaybackCompletion(
 /** Streams shorter than ~2:01 are treated as error/placeholder clips, not real episodes. */
 internal fun isShortPlaceholderDuration(duration: Long): Boolean = duration in 1..120_999L
 
+/**
+ * Where a file that ended has its end: its duration, or the position when that is unknown. The position
+ * alone will not do: resuming a broken file leaves it at the resume point, far past the file's end.
+ */
+internal fun reachedEndMs(durationMs: Long, positionMs: Long): Long =
+    if (durationMs > 0L) durationMs else positionMs.coerceAtLeast(0L)
+
+/**
+ * Whether a file that reached its end never really opened: broken ones, old .avi copies above all, end
+ * within a moment, with one frame or none. [endMs] is from [reachedEndMs].
+ */
+internal fun endedWithoutOpening(
+    hasRenderedFirstFrame: Boolean,
+    hasVideoTrack: Boolean,
+    hasFatalError: Boolean,
+    isLive: Boolean,
+    endMs: Long
+): Boolean = when {
+    hasFatalError || isLive -> false
+    endMs < UNOPENED_END_MS -> true
+    else -> !hasRenderedFirstFrame && hasVideoTrack && isShortPlaceholderDuration(endMs)
+}
+
+private const val UNOPENED_END_MS = 5_000L
+
 internal fun PlayerRuntimeController.startProgressUpdates() {
     progressJob?.cancel()
     progressJob = scope.launch {

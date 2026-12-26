@@ -10,7 +10,9 @@ import com.nuvio.tv.domain.model.StreamBehaviorHints
 import com.nuvio.tv.domain.model.StreamDebridCacheState
 import com.nuvio.tv.domain.model.StreamDebridCacheStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StreamAutoPlaySelectorTest {
@@ -595,6 +597,149 @@ class StreamAutoPlaySelectorTest {
         assertEquals(plugin, select(StreamAutoPlaySource.ALL_SOURCES, addons = setOf("AddonA")))
         assertEquals(usenet, select(StreamAutoPlaySource.ALL_SOURCES,
             addons = setOf(com.nuvio.tv.core.usenet.BuiltInUsenetService.GROUP_NAME), plugins = setOf("Other")))
+    }
+
+    private val iptvName = com.nuvio.tv.data.iptv.XtreamVodRepository.GROUP_NAME
+
+    private fun selectWithIptv(
+        streams: List<Stream>,
+        mode: StreamAutoPlayMode,
+        regex: String = "",
+        source: StreamAutoPlaySource = StreamAutoPlaySource.ALL_SOURCES,
+        iptvMayFillIn: Boolean = true,
+        iptvAllowed: Boolean = true,
+        carryOn: String? = null
+    ) = StreamAutoPlaySelector.selectAutoPlayStream(
+        streams = streams,
+        mode = mode,
+        regexPattern = regex,
+        source = source,
+        installedAddonNames = setOf("AddonA"),
+        selectedAddons = emptySet(),
+        selectedPlugins = emptySet(),
+        iptvMayFillIn = iptvMayFillIn,
+        iptvAllowed = iptvAllowed,
+        preferredBingeGroup = carryOn,
+        preferBingeGroupInSelection = carryOn != null
+    )
+
+    @Test
+    fun `iptv is picked when it is the only source, whatever the regex says`() {
+        val iptv = stream(addonName = iptvName, url = "http://line.example/movie/1.mkv", name = "Movie")
+        assertEquals(iptv, selectWithIptv(listOf(iptv), StreamAutoPlayMode.FIRST_STREAM))
+        assertEquals(iptv, selectWithIptv(listOf(iptv), StreamAutoPlayMode.REGEX_MATCH, regex = "2160p"))
+        assertNull(selectWithIptv(listOf(iptv), StreamAutoPlayMode.MANUAL))
+    }
+
+    @Test
+    fun `iptv is not picked over another source that plays`() {
+        val iptv = stream(addonName = iptvName, url = "http://line.example/movie/1.mkv", name = "Movie 1080p")
+        val addon = stream(addonName = "AddonA", url = "https://example.com/a.mkv", name = "Movie 720p")
+        assertEquals(addon, selectWithIptv(listOf(iptv, addon), StreamAutoPlayMode.FIRST_STREAM))
+        assertEquals(addon, selectWithIptv(listOf(iptv, addon), StreamAutoPlayMode.REGEX_MATCH, regex = "720p"))
+        // The regex rules out what there is: the list opens, as without IPTV.
+        assertNull(selectWithIptv(listOf(iptv, addon), StreamAutoPlayMode.REGEX_MATCH, regex = "1080p"))
+    }
+
+    @Test
+    fun `iptv fills in for sources that do not play, not for ones still being checked`() {
+        val iptv = stream(addonName = iptvName, url = "http://line.example/movie/1.mkv", name = "Movie")
+        val webPage = stream(addonName = "AddonA", name = "Error", externalUrl = "https://example.com/error")
+        val notCached = stream(addonName = "AddonA", infoHash = "abc", cacheState = StreamDebridCacheState.NOT_CACHED)
+        val checking = stream(addonName = "AddonA", infoHash = "def", cacheState = StreamDebridCacheState.CHECKING)
+        for (mode in listOf(StreamAutoPlayMode.FIRST_STREAM, StreamAutoPlayMode.REGEX_MATCH)) {
+            assertEquals(iptv, selectWithIptv(listOf(webPage, notCached, iptv), mode, regex = "2160p"))
+            assertNull(selectWithIptv(listOf(checking, iptv), mode, regex = "2160p"))
+        }
+    }
+
+    @Test
+    fun `iptv waits for the other sources and stays out of an addons only scope`() {
+        val iptv = stream(addonName = iptvName, url = "http://line.example/movie/1.mkv", name = "Movie")
+        assertNull(selectWithIptv(listOf(iptv), StreamAutoPlayMode.FIRST_STREAM, iptvMayFillIn = false))
+        assertNull(selectWithIptv(listOf(iptv), StreamAutoPlayMode.FIRST_STREAM, source = StreamAutoPlaySource.INSTALLED_ADDONS_ONLY))
+    }
+
+    @Test
+    fun `iptv that is not allowed never starts by itself, but a show watched from it goes on`() {
+        val iptv = stream(addonName = iptvName, url = "http://line.example/series/1.mkv", name = "Show 1080p", bingeGroup = "iptv-1")
+        val addon = stream(addonName = "AddonA", url = "https://example.com/a.mkv", name = "Show 720p")
+        for (mode in listOf(StreamAutoPlayMode.FIRST_STREAM, StreamAutoPlayMode.REGEX_MATCH, StreamAutoPlayMode.RECOMMENDED)) {
+            assertEquals(iptv, selectWithIptv(listOf(iptv), mode, regex = "720p"))
+            assertNull(selectWithIptv(listOf(iptv), mode, regex = "720p", iptvAllowed = false))
+            assertEquals(addon, selectWithIptv(listOf(iptv, addon), mode, regex = "720p", iptvAllowed = false))
+        }
+        assertEquals(
+            iptv,
+            selectWithIptv(listOf(addon, iptv), StreamAutoPlayMode.FIRST_STREAM, iptvAllowed = false, carryOn = "iptv-1")
+        )
+    }
+
+    @Test
+    fun `iptv is allowed with all addons or when picked among them`() {
+        fun allowed(vararg picked: String) = com.nuvio.tv.data.local.PlayerSettings(streamAutoPlaySelectedAddons = picked.toSet()).streamAutoPlayIptvAllowed
+        assertTrue(allowed())
+        assertTrue(allowed(iptvName))
+        assertTrue(allowed("AddonA", iptvName))
+        assertEquals(false, allowed("AddonA"))
+    }
+
+    @Test
+    fun `with only iptv picked the addons stay out, except in a scope without iptv`() {
+        val iptv = stream(addonName = iptvName, url = "http://line.example/movie/1.mkv", name = "Movie")
+        val addon = stream(addonName = "AddonA", url = "https://a.example/1.mkv", name = "Movie 1080p")
+        fun pick(source: StreamAutoPlaySource) = StreamAutoPlaySelector.selectAutoPlayStream(
+            streams = listOf(addon, iptv),
+            mode = StreamAutoPlayMode.FIRST_STREAM,
+            regexPattern = "",
+            source = source,
+            installedAddonNames = setOf("AddonA"),
+            selectedAddons = setOf(iptvName),
+            selectedPlugins = emptySet()
+        )
+        assertEquals(iptv, pick(StreamAutoPlaySource.ALL_SOURCES))
+        assertEquals(addon, pick(StreamAutoPlaySource.INSTALLED_ADDONS_ONLY))
+    }
+
+    @Test
+    fun `an iptv avi copy comes after the other iptv copies, but still plays when it is all there is`() {
+        val avi = stream(addonName = iptvName, url = "http://line.example/movie/1.avi", name = "Movie 1080p", bingeGroup = "iptv-1")
+        val mkv = stream(addonName = iptvName, url = "http://line.example/movie/2.mkv", name = "Movie 720p", bingeGroup = "iptv-1")
+        for (mode in listOf(StreamAutoPlayMode.FIRST_STREAM, StreamAutoPlayMode.REGEX_MATCH, StreamAutoPlayMode.RECOMMENDED)) {
+            assertEquals(mkv, selectWithIptv(listOf(avi, mkv), mode))
+            assertEquals(avi, selectWithIptv(listOf(avi), mode))
+        }
+        assertEquals(mkv, StreamAutoPlaySelector.selectBingeGroupMatch(listOf(avi, mkv), "iptv-1"))
+        // An addon's .avi keeps its place.
+        val addonAvi = stream(addonName = "AddonA", url = "https://example.com/a.avi", name = "A")
+        val addonMkv = stream(addonName = "AddonA", url = "https://example.com/b.mkv", name = "B")
+        assertEquals(addonAvi, selectWithIptv(listOf(addonAvi, addonMkv), StreamAutoPlayMode.FIRST_STREAM))
+    }
+
+    @Test
+    fun `recommended takes an iptv copy only for a measured higher resolution`() {
+        fun iptv(name: String, measured: Int?) =
+            stream(addonName = iptvName, url = "http://line.example/movie/$name.mkv", name = name).copy(verifiedHeight = measured)
+        val addon = stream(addonName = "AddonA", url = "https://example.com/a.mkv", name = "Movie 720p")
+        fun pick(vararg streams: Stream, allowed: Boolean = true) =
+            selectWithIptv(streams.toList(), StreamAutoPlayMode.RECOMMENDED, iptvAllowed = allowed)
+        val better = iptv("Movie", 1080)
+        assertEquals(better, pick(addon, better))
+        assertEquals(addon, pick(addon, better, allowed = false))
+        assertEquals(addon, pick(addon, iptv("Movie", 720)))
+        // What only the name claims does not count, nor does it when the file says otherwise.
+        assertEquals(addon, pick(addon, iptv("Movie 1080p", null)))
+        assertEquals(addon, pick(addon, iptv("Movie 1080p", 720)))
+        // The other modes still turn to IPTV only when nothing else plays.
+        assertEquals(addon, selectWithIptv(listOf(better, addon), StreamAutoPlayMode.FIRST_STREAM))
+        // Once a provider copy failed to open, the addon's source is next.
+        val settings = com.nuvio.tv.data.local.PlayerSettings(streamAutoPlayMode = StreamAutoPlayMode.RECOMMENDED)
+        val next = com.nuvio.tv.ui.screens.player.nextSourceFallbackCandidate(
+            listOf(better, addon), settings, setOf("AddonA"), triedKeys = emptySet(), failedAddonName = iptvName, failedInfoHash = null
+        )
+        assertEquals(addon, next)
+        assertTrue(settings.fallsBackFrom(iptvName))
+        assertFalse(settings.fallsBackFrom("AddonA"))
     }
 
     private fun stream(

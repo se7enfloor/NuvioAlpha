@@ -1,8 +1,13 @@
 package com.nuvio.tv.ui.screens.stream
 
+import com.nuvio.tv.data.iptv.XtreamVodRepository
 import com.nuvio.tv.domain.model.Stream
 
+/** The list by addon and plugin source; the IPTV copies keep their place by resolution, if set so. */
 internal fun groupStreamsByProvider(streams: List<Stream>): List<Stream> =
+    XtreamVodRepository.placeByResolution(byProvider(streams), keepLead = false)
+
+private fun byProvider(streams: List<Stream>): List<Stream> =
     streams.groupBy { stream -> stream.addonName.takeIf { stream.builtInUsenetRank == null } }
         .flatMap { (addonName, addonStreams) ->
             if (addonName == null) return@flatMap addonStreams

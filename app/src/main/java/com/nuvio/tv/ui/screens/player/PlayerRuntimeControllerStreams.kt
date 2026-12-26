@@ -1508,6 +1508,7 @@ private suspend fun PlayerRuntimeController.selectEpisodeAutoPlayStream(
         installedAddonNames = installedAddonNames,
         selectedAddons = settings.streamAutoPlaySelectedAddons,
         selectedPlugins = settings.streamAutoPlaySelectedPlugins,
+        iptvAllowed = settings.streamAutoPlayIptvAllowed,
         isEpisode = video.episode != null,
         runtimeMinutes = video.runtime ?: playingRuntimeMinutes()
     )
@@ -2171,6 +2172,7 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
             } else {
                 playerSettings.streamAutoPlaySelectedPlugins
             }
+            val effectiveIptvAllowed = shouldAutoSelectInManualMode || playerSettings.streamAutoPlayIptvAllowed
             val effectiveRegex = if (shouldAutoSelectInManualMode) {
                 ""
             } else {
@@ -2217,7 +2219,10 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
             fun Stream.unlessItMayGiveWay(): Stream? =
                 takeUnless { StreamAutoPlaySelector.mayGiveWay(it, effectiveMode, isEpisode = true) }
 
-            fun trySelectStream(data: List<AddonStreams>): Stream? {
+            // As on the source page: IPTV stands in only once the others had their chance.
+            var iptvMayFillIn = false
+
+            fun trySelectStream(data: List<AddonStreams>, iptv: Boolean = iptvMayFillIn): Stream? {
                 val orderedStreams = StreamAutoPlaySelector.orderAddonStreams(
                     data.withoutAddonsWhenContinuingPlugin(currentStreamBingeGroup),
                     sourceOrder,
@@ -2233,6 +2238,7 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                     installedAddonNames = installedAddonOrder.toSet(),
                     selectedAddons = effectiveSelectedAddons,
                     selectedPlugins = effectiveSelectedPlugins,
+                    iptvAllowed = effectiveIptvAllowed,
                     preferredBingeGroup = if (playerSettings.streamAutoPlayPreferBingeGroupForNextEpisode) {
                         currentStreamBingeGroup
                     } else {
@@ -2241,7 +2247,8 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                     preferBingeGroupInSelection = playerSettings.streamAutoPlayPreferBingeGroupForNextEpisode,
                     bingeGroupOnly = bingeGroupOnlyManualMode,
                     isEpisode = true,
-                    runtimeMinutes = nextRuntimeMinutes
+                    runtimeMinutes = nextRuntimeMinutes,
+                    iptvMayFillIn = iptv
                 )
             }
 
@@ -2283,6 +2290,7 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                     installedAddonNames = installedAddonOrder.toSet(),
                     selectedAddons = effectiveSelectedAddons,
                     selectedPlugins = effectiveSelectedPlugins,
+                    iptvAllowed = effectiveIptvAllowed,
                     preferredBingeGroup = currentStreamBingeGroup,
                     preferBingeGroupInSelection = true,
                     bingeGroupOnly = true,
@@ -2322,7 +2330,8 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
             fun tryWatchedAddon(data: List<AddonStreams>): Stream? {
                 val watched = watchedAddonOnly(data)
                 if (watched.isEmpty()) return null
-                return tryFilenameOnly(watched) ?: trySelectStream(watched)?.unlessItMayGiveWay()
+                // The other sources are not in this list, so it can't tell that IPTV is the only one.
+                return tryFilenameOnly(watched) ?: trySelectStream(watched, iptv = false)?.unlessItMayGiveWay()
             }
 
             // A filename match from another addon must not beat the watched addon.
@@ -2396,6 +2405,7 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                 // Every addon has responded: take whatever matched, then settle so
                 // the waiting code below resumes even if nothing was selected.
                 holdForWatchedAddon = false
+                iptvMayFillIn = true
                 if (!autoSelectTriggered) {
                     lastSuccessData?.let { data ->
                         (tryWatchedAddon(data) ?: trySelectStream(data))?.let { recordSelection(it) }
@@ -2410,6 +2420,7 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                 withTimeoutOrNull(timeoutMs) { searchSettled.await() }
                 timeoutElapsed = true
                 holdForWatchedAddon = false
+                iptvMayFillIn = true
                 // Filename match before full select — same release, any binge group.
                 selectFromResults()
                 if (!autoSelectTriggered && lastSuccessData == null) {
@@ -2422,11 +2433,13 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                 selectFromResults()
                 if (!autoSelectTriggered) {
                     withTimeoutOrNull(NEXT_EPISODE_HARD_TIMEOUT_MS) { searchSettled.await() }
+                    iptvMayFillIn = true
                     selectFromResults()
                 }
                 innerJob.cancel()
             } else {
                 withTimeoutOrNull(NEXT_EPISODE_HARD_TIMEOUT_MS) { searchSettled.await() }
+                iptvMayFillIn = true
                 selectFromResults()
                 innerJob.cancel()
             }
@@ -2518,7 +2531,7 @@ private suspend fun PlayerRuntimeController.resolveNextEpisodeStream(
     streams: List<Stream>
 ): AutoPlayFallbackRun<Stream, Unit> {
     val settings = playerSettingsDataStore.playerSettings.first()
-    if (!settings.streamAutoPlayFallbackActive) {
+    if (!settings.fallsBackFrom(selected.addonName)) {
         return AutoPlayFallbackRun(
             resolved = if (selected.isUsenet()) selected
                 else resolveDirectDebridStreamIfNeeded(selected, nextVideo.season, nextVideo.episode),

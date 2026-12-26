@@ -408,7 +408,6 @@ fun AdvancedSettingsContent(
     val networkListState = rememberLazyListState()
     var showExperienceModeConfirmation by remember { mutableStateOf(false) }
     var showSentryDialog by remember { mutableStateOf(false) }
-    var showOpenOnDialog by remember { mutableStateOf(false) }
     Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         state = networkListState,
@@ -528,12 +527,7 @@ fun AdvancedSettingsContent(
                 modifier = Modifier.fillMaxWidth(),
                 title = stringResource(R.string.advanced_section_startup)
             ) {
-                SettingsActionRow(
-                    title = stringResource(R.string.iptv_settings_open_the_app_on),
-                    subtitle = stringResource(R.string.iptv_settings_open_the_app_on_summary),
-                    value = stringResource(uiState.openOn.labelRes),
-                    onClick = { showOpenOnDialog = true }
-                )
+                OpenOnSettingsRow(viewModel)
                 val profileManager = remember {
                     dagger.hilt.android.EntryPointAccessors.fromApplication(
                         context.applicationContext,
@@ -890,19 +884,6 @@ fun AdvancedSettingsContent(
         )
     }
 
-    if (showOpenOnDialog) {
-        SettingsSingleChoiceDialog(
-            title = stringResource(R.string.iptv_settings_open_the_app_on),
-            options = uiState.openOnPages.map { SettingsPickerOption(it, stringResource(it.labelRes)) },
-            selectedValue = uiState.openOn,
-            onOptionSelected = {
-                viewModel.onEvent(AdvancedSettingsEvent.SetOpenOn(it))
-                showOpenOnDialog = false
-            },
-            onDismiss = { showOpenOnDialog = false }
-        )
-    }
-
     if (showSentryDialog) {
         SentrySettingsDialog(
             enabled = uiState.sentryEnabled,
@@ -912,6 +893,31 @@ fun AdvancedSettingsContent(
                 )
             },
             onDismiss = { showSentryDialog = false }
+        )
+    }
+}
+
+/** The page the app starts on. Also in the simple mode, where live TV can be the start page too. */
+@Composable
+internal fun OpenOnSettingsRow(viewModel: AdvancedSettingsViewModel = hiltViewModel()) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var showDialog by remember { mutableStateOf(false) }
+    SettingsActionRow(
+        title = stringResource(R.string.iptv_settings_open_the_app_on),
+        subtitle = stringResource(R.string.iptv_settings_open_the_app_on_summary),
+        value = stringResource(uiState.openOn.labelRes),
+        onClick = { showDialog = true }
+    )
+    if (showDialog) {
+        SettingsSingleChoiceDialog(
+            title = stringResource(R.string.iptv_settings_open_the_app_on),
+            options = uiState.openOnPages.map { SettingsPickerOption(it, stringResource(it.labelRes)) },
+            selectedValue = uiState.openOn,
+            onOptionSelected = {
+                viewModel.onEvent(AdvancedSettingsEvent.SetOpenOn(it))
+                showDialog = false
+            },
+            onDismiss = { showDialog = false }
         )
     }
 }

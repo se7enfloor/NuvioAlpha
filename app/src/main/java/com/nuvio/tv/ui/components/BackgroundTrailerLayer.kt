@@ -32,9 +32,19 @@ import com.nuvio.tv.core.player.BackgroundTrailerController
 import com.nuvio.tv.core.player.BackgroundTrailerRequest
 import com.nuvio.tv.core.player.HERO_LETTERBOX_MAX_ZOOM
 import com.nuvio.tv.core.player.MAX_BACKGROUND_TRAILER_ZOOM
+import com.nuvio.tv.ui.screens.home.HOME_HERO_TRAILER_OWNER
+import com.nuvio.tv.ui.screens.home.WIDE_HERO_BOTTOM_FADE_END
+import com.nuvio.tv.ui.screens.home.WIDE_HERO_BOTTOM_FADE_START
+import com.nuvio.tv.ui.screens.home.WIDE_HERO_SIDE_FADE_END
+import com.nuvio.tv.ui.screens.home.smoothFadeStops
+import com.nuvio.tv.ui.theme.NuvioTheme
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
 import kotlin.math.max
 
 private const val BOUNDS_ANIMATION_MS = 450
+/** From the hero to the full screen of a details page: about as fast as the picture grows there. */
+private const val GROW_TO_FULL_MS = 340
 
 @Composable
 fun BackgroundTrailerLayer(
@@ -75,7 +85,8 @@ fun BackgroundTrailerLayer(
         toRect = targetRect
         toZoom = targetZoom
         progress.snapTo(0f)
-        progress.animateTo(1f, tween(durationMillis = BOUNDS_ANIMATION_MS, easing = FastOutSlowInEasing))
+        val duration = if (targetRect == full) GROW_TO_FULL_MS else BOUNDS_ANIMATION_MS
+        progress.animateTo(1f, tween(durationMillis = duration, easing = FastOutSlowInEasing))
     }
 
     Box(
@@ -151,7 +162,69 @@ fun BackgroundTrailerLayer(
                 )
             }
         }
+        // The hero's trailer goes on into a details page: its edges need a shade of their own, from the
+        // press of OK on, as the trailer waits in its place while the page is being built.
+        val handedOver = controller.isPinned(HOME_HERO_TRAILER_OWNER) || controller.activeOwner != HOME_HERO_TRAILER_OWNER
+        if (handedOver) {
+            GrowingEdgeShade(
+                rect = {
+                    val full = layerRect
+                    val start = fromRect
+                    val end = toRect
+                    if (full != null && start != null && end != null) {
+                        lerpRect(start, end, progress.value).translate(-full.left, -full.top)
+                    } else {
+                        null
+                    }
+                },
+                // Still in the hero's place until the full screen is its target.
+                progress = { if (toRect == layerRect) progress.value else 0f }
+            )
+        }
     }
+}
+
+/**
+ * Hides the start and bottom edges of the hero's trailer while it grows to the full screen. The
+ * hero's own shades leave with the home screen, so these take over from them: opaque at the moving
+ * edges, and narrower until nothing is left when the edges reach the screen's.
+ */
+@Composable
+private fun GrowingEdgeShade(rect: () -> Rect?, progress: () -> Float) {
+    val background = NuvioTheme.colors.Background
+    val sideStops = remember(background) { smoothFadeStops(background, fadeOut = true) }
+    val bottomStops = remember(background) { smoothFadeStops(background, fadeOut = false) }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .drawBehind {
+                val video = rect() ?: return@drawBehind
+                val grown = progress()
+                if (grown >= 1f) return@drawBehind
+                val rtl = layoutDirection == LayoutDirection.Rtl
+                val inset = if (rtl) size.width - video.right else video.left
+                val sideEnd = inset + video.width * WIDE_HERO_SIDE_FADE_END * (1f - grown)
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colorStops = sideStops,
+                        startX = if (rtl) size.width - inset else inset,
+                        endX = if (rtl) size.width - sideEnd else sideEnd
+                    ),
+                    topLeft = Offset(if (rtl) size.width - sideEnd else 0f, 0f),
+                    size = Size(sideEnd, size.height)
+                )
+                val bottomStart = video.top + video.height * lerp(WIDE_HERO_BOTTOM_FADE_START, 1f, grown)
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colorStops = bottomStops,
+                        startY = bottomStart,
+                        endY = video.top + video.height * lerp(WIDE_HERO_BOTTOM_FADE_END, 1f, grown)
+                    ),
+                    topLeft = Offset(0f, bottomStart),
+                    size = Size(size.width, (size.height - bottomStart).coerceAtLeast(0f))
+                )
+            }
+    )
 }
 
 @Composable

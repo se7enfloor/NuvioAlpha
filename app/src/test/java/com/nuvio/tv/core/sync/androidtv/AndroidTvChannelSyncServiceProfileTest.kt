@@ -44,7 +44,6 @@ class AndroidTvChannelSyncServiceProfileTest {
             mockk<LayoutPreferenceDataStore> {
                 every { customPosterUrlPattern } returns flowOf("")
                 every { customPosterEnabledScreens } returns flowOf(emptySet())
-                every { useEpisodeThumbnailsInCw } returns activeProfile.map { it == 1 }
             },
             mockk<TraktSettingsDataStore> {
                 every { continueWatchingDaysCap } returns activeProfile.map { if (it == 1) 1 else all }
@@ -66,7 +65,7 @@ class AndroidTvChannelSyncServiceProfileTest {
 
         activeProfile.value = 1; ready.value = false
         val withSettings = launch(start = CoroutineStart.UNDISPATCHED) {
-            service.reconcileFromCache(AndroidTvChannelSyncService.ChannelSettingsSnapshot(all, emptySet(), useEpisodeThumbnails = false))
+            service.reconcileFromCache(AndroidTvChannelSyncService.ChannelSettingsSnapshot(all, emptySet()))
         }
         activeProfile.value = 3; ready.value = true
         withSettings.join()

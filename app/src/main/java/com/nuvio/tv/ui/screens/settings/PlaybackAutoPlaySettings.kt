@@ -63,6 +63,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.nuvio.tv.core.build.AppFeaturePolicy
+import com.nuvio.tv.data.iptv.XtreamVodRepository
 import com.nuvio.tv.data.local.PlayerPreference
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.data.local.NextEpisodeThresholdMode
@@ -75,6 +76,7 @@ import java.util.Locale
 @Composable
 internal fun PlaybackStreamSelectionSection(
     settings: PlayerSettings,
+    hasIptvAccount: Boolean,
     onUpdate: PlaybackSettingsUpdate,
     onOpenDialog: (PlaybackDialog) -> Unit
 ) {
@@ -170,7 +172,9 @@ internal fun PlaybackStreamSelectionSection(
                 title = stringResource(R.string.autoplay_allowed_addons),
                 subtitle = null,
                 value = selectionSummary(
-                    selectedCount = settings.streamAutoPlaySelectedAddons.size,
+                    selectedCount = settings.streamAutoPlaySelectedAddons.count {
+                        it != IPTV || offersIptv(settings, hasIptvAccount)
+                    },
                     allLabel = stringResource(R.string.autoplay_all_addons)
                 ),
                 onClick = { onOpenDialog(PlaybackDialog.STREAM_AUTO_PLAY_ADDONS) }
@@ -351,6 +355,16 @@ internal fun PlaybackUpNextSection(
     }
 }
 
+private const val IPTV = XtreamVodRepository.GROUP_NAME
+
+/** IPTV fork: auto-play only turns to a provider copy when its scope is every source. */
+private fun offersIptv(settings: PlayerSettings, hasIptvAccount: Boolean): Boolean =
+    hasIptvAccount && settings.streamAutoPlaySource == StreamAutoPlaySource.ALL_SOURCES
+
+/** The picked [items]; none stands for all of them, so picking every one is the same as "all". */
+internal fun normalizedSelection(selected: Set<String>, items: List<String>): Set<String> =
+    selected.intersect(items.toSet()).takeIf { it.size < items.toSet().size }.orEmpty()
+
 @Composable
 private fun selectionSummary(selectedCount: Int, allLabel: String): String =
     if (selectedCount == 0) allLabel else stringResource(R.string.autoplay_selected_count, selectedCount)
@@ -369,6 +383,7 @@ internal fun AutoPlaySettingsDialogs(
     settings: PlayerSettings,
     installedAddonNames: List<String>,
     enabledPluginNames: List<String>,
+    hasIptvAccount: Boolean,
     onUpdate: PlaybackSettingsUpdate,
     onDismiss: () -> Unit
 ) {
@@ -408,9 +423,16 @@ internal fun AutoPlaySettingsDialogs(
         PlaybackDialog.STREAM_AUTO_PLAY_ADDONS -> StreamAutoPlayProviderSelectionDialog(
             title = stringResource(R.string.autoplay_allowed_addons),
             allLabel = stringResource(R.string.autoplay_all_addons),
-            items = installedAddonNames,
+            items = if (offersIptv(settings, hasIptvAccount)) installedAddonNames + IPTV else installedAddonNames,
             selectedItems = settings.streamAutoPlaySelectedAddons,
-            onSelectionSaved = { selected -> onUpdate { setStreamAutoPlaySelectedAddons(selected) } },
+            onSelectionSaved = { selected ->
+                // Not listed in this scope, but still picked for when it is.
+                val hidden = !offersIptv(settings, hasIptvAccount) && IPTV in settings.streamAutoPlaySelectedAddons
+                onUpdate {
+                    setStreamAutoPlaySelectedAddons(if (hidden && selected.isNotEmpty()) selected + IPTV else selected)
+                }
+            },
+            itemLabel = { if (it == IPTV) "IPTV" else it },
             onDismiss = onDismiss
         )
         PlaybackDialog.STREAM_AUTO_PLAY_PLUGINS -> StreamAutoPlayProviderSelectionDialog(
@@ -486,8 +508,10 @@ private fun formatReuseCacheDuration(hours: Int): String {
 }
 
 @Composable
-private fun StreamAutoPlayModeDialog(
+internal fun StreamAutoPlayModeDialog(
     selectedMode: StreamAutoPlayMode,
+    // The simple mode has no field for the pattern, so it offers it only when it is already chosen.
+    offerRegex: Boolean = true,
     onModeSelected: (StreamAutoPlayMode) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -496,7 +520,7 @@ private fun StreamAutoPlayModeDialog(
         SettingsPickerOption(StreamAutoPlayMode.RECOMMENDED, stringResource(R.string.autoplay_mode_recommended), stringResource(R.string.autoplay_mode_recommended_desc)),
         SettingsPickerOption(StreamAutoPlayMode.FIRST_STREAM, stringResource(R.string.autoplay_mode_first), stringResource(R.string.autoplay_mode_first_desc)),
         SettingsPickerOption(StreamAutoPlayMode.REGEX_MATCH, stringResource(R.string.autoplay_mode_regex), stringResource(R.string.autoplay_mode_regex_desc))
-    )
+    ).filter { offerRegex || it.value != StreamAutoPlayMode.REGEX_MATCH || it.value == selectedMode }
 
     SettingsSingleChoiceDialog(
         title = stringResource(R.string.autoplay_stream_selection),
@@ -584,14 +608,15 @@ private fun StreamAutoPlayProviderSelectionDialog(
     items: List<String>,
     selectedItems: Set<String>,
     onSelectionSaved: (Set<String>) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    itemLabel: (String) -> String = { it }
 ) {
     var selected by remember(selectedItems, items) {
-        mutableStateOf(selectedItems.intersect(items.toSet()))
+        mutableStateOf(normalizedSelection(selectedItems, items))
     }
     val focusRequester = remember { FocusRequester() }
     val focusedItem = remember(selectedItems, items) {
-        items.firstOrNull { it in selectedItems }
+        items.firstOrNull { it in normalizedSelection(selectedItems, items) }
     }
 
     LaunchedEffect(Unit) {
@@ -671,11 +696,7 @@ private fun StreamAutoPlayProviderSelectionDialog(
                         val isSelected = item in selected
                         Card(
                             onClick = {
-                                selected = if (isSelected) {
-                                    selected - item
-                                } else {
-                                    selected + item
-                                }
+                                selected = normalizedSelection(if (isSelected) selected - item else selected + item, items)
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -698,7 +719,7 @@ private fun StreamAutoPlayProviderSelectionDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = item,
+                                    text = itemLabel(item),
                                     color = if (isSelected) NuvioTheme.colors.Primary else NuvioTheme.colors.TextPrimary,
                                     style = MaterialTheme.typography.bodyMedium,
                                     modifier = Modifier.weight(1f)

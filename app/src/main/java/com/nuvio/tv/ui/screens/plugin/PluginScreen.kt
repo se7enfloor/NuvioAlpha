@@ -2,6 +2,7 @@
 
 package com.nuvio.tv.ui.screens.plugin
 
+import com.nuvio.tv.ui.components.SlidingSwitch
 import com.nuvio.tv.ui.theme.NuvioPrimitives
 import com.nuvio.tv.ui.theme.NuvioTheme
 
@@ -95,8 +96,6 @@ import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
-import androidx.tv.material3.Switch
-import androidx.tv.material3.SwitchDefaults
 import androidx.tv.material3.Text
 import com.nuvio.tv.domain.model.LocalScraperResult
 import com.nuvio.tv.domain.model.PluginRepository
@@ -466,14 +465,7 @@ private fun PluginStreamGroupingCard(
 
             Spacer(modifier = Modifier.width(NuvioTheme.spacing.lg))
 
-            Switch(
-                checked = groupStreamsByRepository,
-                onCheckedChange = null,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = NuvioTheme.colors.Secondary,
-                    checkedTrackColor = NuvioTheme.colors.Secondary.copy(alpha = 0.3f)
-                )
-            )
+            SlidingSwitch(checked = groupStreamsByRepository)
         }
     }
 }
@@ -532,14 +524,7 @@ private fun PluginsEnabledCard(
 
             Spacer(modifier = Modifier.width(NuvioTheme.spacing.lg))
 
-            Switch(
-                checked = pluginsEnabled,
-                onCheckedChange = null,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = NuvioTheme.colors.Secondary,
-                    checkedTrackColor = NuvioTheme.colors.Secondary.copy(alpha = 0.3f)
-                )
-            )
+            SlidingSwitch(checked = pluginsEnabled)
         }
     }
 }
@@ -1277,14 +1262,7 @@ private fun RepositoryCard(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (anyEnabled) NuvioTheme.colors.Secondary else NuvioTheme.colors.TextSecondary
                             )
-                            Switch(
-                                checked = anyEnabled,
-                                onCheckedChange = null,
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = NuvioTheme.colors.Secondary,
-                                    checkedTrackColor = NuvioTheme.colors.Secondary.copy(alpha = 0.3f)
-                                )
-                            )
+                            SlidingSwitch(checked = anyEnabled)
                         }
                     }
                 }
@@ -1479,14 +1457,7 @@ private fun ScraperCard(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Switch(
-                                    checked = scraper.enabled,
-                                    onCheckedChange = null,
-                                    colors = SwitchDefaults.colors(
-                                        checkedThumbColor = NuvioTheme.colors.Secondary,
-                                        checkedTrackColor = NuvioTheme.colors.Secondary.copy(alpha = 0.3f)
-                                    )
-                                )
+                                SlidingSwitch(checked = scraper.enabled)
                             }
                         }
                     }

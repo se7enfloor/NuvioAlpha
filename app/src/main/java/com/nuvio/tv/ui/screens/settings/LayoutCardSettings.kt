@@ -62,6 +62,7 @@ import com.nuvio.tv.core.build.AppFeaturePolicy
 import com.nuvio.tv.core.poster.CustomPosterScreen
 import com.nuvio.tv.domain.model.CardDepthStyle
 import com.nuvio.tv.domain.model.CardDepthSurface
+import com.nuvio.tv.domain.model.CardLightStyle
 import com.nuvio.tv.domain.model.ContinueWatchingCardStyle
 import com.nuvio.tv.domain.model.ContinueWatchingClickAction
 import com.nuvio.tv.domain.model.ContinueWatchingSortMode
@@ -198,9 +199,9 @@ internal fun LayoutContinueWatchingSection(
 }
 
 internal fun LayoutSettingsUiState.focusedPosterHasOptions(): Boolean {
-    val modernLandscape = selectedLayout == HomeLayout.MODERN && modernLandscapePostersEnabled
-    // Only the expand-on-focus options live here now; the trailer ones are in "Fragmanlar".
-    return selectedLayout != HomeLayout.GRID && !modernLandscape
+    // Only the expand-on-focus options live here now; the trailer ones are in "Fragmanlar". They stay
+    // with landscape posters too: single rows can still be set to portrait.
+    return selectedLayout != HomeLayout.GRID
 }
 
 @Composable
@@ -208,31 +209,30 @@ internal fun LayoutFocusedPosterSection(
     uiState: LayoutSettingsUiState,
     onEvent: (LayoutSettingsEvent) -> Unit
 ) {
-    val isModernLandscape = uiState.selectedLayout == HomeLayout.MODERN && uiState.modernLandscapePostersEnabled
-
-    if (!isModernLandscape) {
-        SettingsToggleRow(
-            title = stringResource(R.string.layout_expand_poster),
-            subtitle = stringResource(R.string.layout_expand_poster_sub),
-            checked = uiState.focusedPosterBackdropExpandEnabled,
-            onToggle = {
-                onEvent(LayoutSettingsEvent.SetFocusedPosterBackdropExpandEnabled(!uiState.focusedPosterBackdropExpandEnabled))
+    SettingsToggleRow(
+        title = stringResource(R.string.layout_expand_poster),
+        subtitle = stringResource(
+            if (uiState.selectedLayout == HomeLayout.MODERN) R.string.layout_expand_poster_sub_modern
+            else R.string.layout_expand_poster_sub
+        ),
+        checked = uiState.focusedPosterBackdropExpandEnabled,
+        onToggle = {
+            onEvent(LayoutSettingsEvent.SetFocusedPosterBackdropExpandEnabled(!uiState.focusedPosterBackdropExpandEnabled))
+        }
+    )
+    if (uiState.focusedPosterBackdropExpandEnabled) {
+        SliderSettingsItem(
+            title = stringResource(R.string.layout_expand_delay),
+            subtitle = stringResource(R.string.layout_expand_delay_sub),
+            value = uiState.focusedPosterBackdropExpandDelaySeconds,
+            valueText = "${uiState.focusedPosterBackdropExpandDelaySeconds}s",
+            minValue = 0,
+            maxValue = 10,
+            step = 1,
+            onValueChange = { seconds ->
+                onEvent(LayoutSettingsEvent.SetFocusedPosterBackdropExpandDelaySeconds(seconds))
             }
         )
-        if (uiState.focusedPosterBackdropExpandEnabled) {
-            SliderSettingsItem(
-                title = stringResource(R.string.layout_expand_delay),
-                subtitle = stringResource(R.string.layout_expand_delay_sub),
-                value = uiState.focusedPosterBackdropExpandDelaySeconds,
-                valueText = "${uiState.focusedPosterBackdropExpandDelaySeconds}s",
-                minValue = 0,
-                maxValue = 10,
-                step = 1,
-                onValueChange = { seconds ->
-                    onEvent(LayoutSettingsEvent.SetFocusedPosterBackdropExpandDelaySeconds(seconds))
-                }
-            )
-        }
     }
 }
 
@@ -242,30 +242,27 @@ internal fun LayoutPosterCardSection(
     onEvent: (LayoutSettingsEvent) -> Unit
 ) {
     val widthOptions = listOf(
-        PresetOption(stringResource(R.string.layout_preset_compact), 104),
-        PresetOption(stringResource(R.string.layout_preset_dense), 112),
-        PresetOption(stringResource(R.string.layout_preset_standard), 120),
-        PresetOption(stringResource(R.string.layout_preset_balanced), 126),
-        PresetOption(stringResource(R.string.layout_preset_comfort), 134),
-        PresetOption(stringResource(R.string.layout_preset_large), 140)
+        PresetOption(stringResource(R.string.row_size_small), 104),
+        PresetOption(stringResource(R.string.row_size_medium), 126),
+        PresetOption(stringResource(R.string.row_size_large), 140)
     )
     val radiusOptions = listOf(
         PresetOption(stringResource(R.string.layout_preset_sharp), 0),
-        PresetOption(stringResource(R.string.layout_preset_subtle), 4),
-        PresetOption(stringResource(R.string.layout_preset_classic), 8),
-        PresetOption(stringResource(R.string.layout_preset_rounded), 12),
-        PresetOption(stringResource(R.string.layout_preset_pill), 16)
+        PresetOption(stringResource(R.string.layout_preset_standard), 12),
+        PresetOption(stringResource(R.string.layout_preset_rounded), 16)
     )
 
     OptionRow(
         title = stringResource(R.string.layout_card_width),
-        selectedValue = uiState.posterCardWidthDp,
+        // A width saved from the older, finer list keeps its size and shows as the nearest option.
+        selectedValue = widthOptions.minBy { kotlin.math.abs(it.value - uiState.posterCardWidthDp) }.value,
         options = widthOptions,
         onSelected = { width -> onEvent(LayoutSettingsEvent.SetPosterCardWidth(width)) }
     )
     OptionRow(
         title = stringResource(R.string.layout_card_radius),
-        selectedValue = uiState.posterCardCornerRadiusDp,
+        // Same for a radius (4 or 8) saved from the older list.
+        selectedValue = radiusOptions.minBy { kotlin.math.abs(it.value - uiState.posterCardCornerRadiusDp) }.value,
         options = radiusOptions,
         onSelected = { radius -> onEvent(LayoutSettingsEvent.SetPosterCardCornerRadius(radius)) }
     )
@@ -314,6 +311,7 @@ internal fun LayoutCardDepthSection(
     CardDepthStyleControls(
         style = uiState.cardDepthStyle,
         onEnabledChange = { enabled -> onEvent(LayoutSettingsEvent.SetCardDepthEnabled(enabled)) },
+        onLightStyleChange = { light -> onEvent(LayoutSettingsEvent.SetCardDepthLightStyle(light)) },
         onStrengthChange = { strength -> onEvent(LayoutSettingsEvent.SetCardDepthSheenStrength(strength)) },
         onSurfaceEnabledChange = { surface, enabled ->
             onEvent(LayoutSettingsEvent.SetCardDepthSurfaceEnabled(surface, enabled))
@@ -577,26 +575,18 @@ internal fun ModernTrailerPlaybackTargetRow(
                 }
             )
         }
-        item(key = "trailer_target_hero_media_no_expand") {
-            SettingsChoiceChip(
-                label = stringResource(R.string.layout_trailer_hero_media_no_expand),
-                selected = selectedTarget == FocusedPosterTrailerPlaybackTarget.HERO_MEDIA_NO_EXPAND,
-                onClick = {
-                    onTargetSelected(FocusedPosterTrailerPlaybackTarget.HERO_MEDIA_NO_EXPAND)
-                }
-            )
-        }
     }
 }
 
 /**
- * The depth effect as Nuvio Legacy has it since 2.0.5: the focus light on the focused card, with
- * one control, its strength. The cards it applies to stay selectable.
+ * The focus light on the focused card: which of the two lights it is and how strong. The cards it
+ * applies to stay selectable.
  */
 @Composable
 private fun CardDepthStyleControls(
     style: CardDepthStyle,
     onEnabledChange: (Boolean) -> Unit,
+    onLightStyleChange: (CardLightStyle) -> Unit,
     onStrengthChange: (Int) -> Unit,
     onSurfaceEnabledChange: (CardDepthSurface, Boolean) -> Unit,
     onReset: () -> Unit
@@ -621,6 +611,25 @@ private fun CardDepthStyleControls(
         )
 
         if (style.enabled) {
+            OptionRow(
+                title = stringResource(R.string.settings_card_light_style),
+                selectedValue = style.lightStyle.ordinal,
+                options = listOf(
+                    PresetOption(stringResource(R.string.settings_card_light_stage), CardLightStyle.STAGE.ordinal),
+                    PresetOption(stringResource(R.string.settings_card_light_glass), CardLightStyle.GLASS.ordinal)
+                ),
+                onSelected = { onLightStyleChange(CardLightStyle.entries[it]) }
+            )
+            Text(
+                text = stringResource(
+                    when (style.lightStyle) {
+                        CardLightStyle.STAGE -> R.string.settings_card_light_stage_sub
+                        CardLightStyle.GLASS -> R.string.settings_card_light_glass_sub
+                    }
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = NuvioTheme.colors.TextSecondary
+            )
             SliderSettingsItem(
                 title = stringResource(R.string.settings_card_depth_strength),
                 subtitle = stringResource(R.string.settings_card_depth_strength_hint),
@@ -652,7 +661,7 @@ private fun CardDepthStyleControls(
 }
 
 @Composable
-private fun OptionRow(
+internal fun OptionRow(
     title: String,
     selectedValue: Int,
     options: List<PresetOption>,
@@ -705,7 +714,7 @@ private fun ValueChip(
     )
 }
 
-private data class PresetOption(
+internal data class PresetOption(
     val label: String,
     val value: Int
 )

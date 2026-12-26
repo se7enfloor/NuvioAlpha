@@ -10,6 +10,7 @@ import android.media.tv.TvContract
 import androidx.tvprovider.media.tv.TvContractCompat
 import com.nuvio.tv.domain.model.WatchProgress
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import android.util.Log
@@ -27,6 +28,7 @@ class AndroidTvChannelManagerTest {
     private val packageManager: PackageManager = mockk(relaxed = true)
     private val contentResolver: ContentResolver = mockk(relaxed = true)
     private val prefs: TvChannelPreferences = mockk(relaxed = true)
+    private val cardArt: LauncherCardArt = mockk(relaxed = true)
     private lateinit var manager: AndroidTvChannelManager
 
     private val channelId = 42L
@@ -77,7 +79,7 @@ class AndroidTvChannelManagerTest {
         every { context.contentResolver } returns contentResolver
         every { context.packageName } returns "com.nuvio.tv"
         every { context.getString(any<Int>()) } returns "Continue Watching"
-        manager = AndroidTvChannelManager(context, prefs)
+        manager = AndroidTvChannelManager(context, prefs, cardArt)
     }
 
     @After
@@ -174,7 +176,50 @@ class AndroidTvChannelManagerTest {
         verify(exactly = 1) { contentResolver.delete(any(), null, null) }
     }
 
+    @Test
+    fun `program uses the card with the logo and keeps only cards in use`() = runTest {
+        setupLeanback()
+        setupChannelExists()
+        stubProgramQuery(existingRows = emptyMap())
+        coEvery { cardArt.cardUri("https://art", "https://logo") } returns "content://card"
+
+        manager.reconcile(listOf(artProgress()))
+
+        verify { Uri.parse("content://card") }
+        verify(exactly = 0) { Uri.parse("https://art") }
+        verify(exactly = 0) { Uri.parse("https://logo") }
+        verify { cardArt.keepOnly(setOf("content://card")) }
+    }
+
+    @Test
+    fun `program falls back to the plain art when the card can not be made`() = runTest {
+        setupLeanback()
+        setupChannelExists()
+        stubProgramQuery(existingRows = emptyMap())
+        coEvery { cardArt.cardUri(any(), any()) } returns null
+
+        manager.reconcile(listOf(artProgress()))
+
+        verify { Uri.parse("https://art") }
+        verify { Uri.parse("https://logo") }
+    }
+
+    @Test
+    fun `no logo is drawn on custom poster art`() = runTest {
+        setupLeanback()
+        setupChannelExists()
+        stubProgramQuery(existingRows = emptyMap())
+
+        manager.reconcile(listOf(artProgress()), titledArtIds = setOf("tt001"))
+
+        coVerify(exactly = 0) { cardArt.cardUri(any(), any()) }
+        verify { Uri.parse("https://art") }
+    }
+
     // --- helpers ---
+
+    private fun artProgress() =
+        fakeProgress("tt001", "movie").copy(backdrop = "https://art", logo = "https://logo")
 
     private fun setupLeanback() {
         every { packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) } returns true

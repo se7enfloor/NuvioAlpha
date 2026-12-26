@@ -34,6 +34,12 @@ internal class XtreamDownloader {
             .build()
     }
 
+    private val measure by lazy { VodMeasure(http) }
+
+    /** The picture size of a movie or episode file, read from its start; null when it can't be told. */
+    suspend fun pictureSize(url: String, account: XtreamAccount): PictureSize? =
+        measure.pictureSize(url, account.userAgent.ifBlank { DEFAULT_UA })
+
     /** Checks the login only. Throws [XtreamException]. */
     suspend fun checkAccount(account: XtreamAccount): XtreamAccountInfo = withContext(Dispatchers.IO) {
         val text = try {

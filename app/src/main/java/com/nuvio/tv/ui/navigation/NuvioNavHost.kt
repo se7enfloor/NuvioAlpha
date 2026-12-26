@@ -1,5 +1,6 @@
 package com.nuvio.tv.ui.navigation
 
+import com.nuvio.tv.ui.screens.profile.ProfileAction
 import com.nuvio.tv.ui.theme.NuvioMotion
 import com.nuvio.tv.ui.components.PlaybackAvailabilityProvider
 import com.nuvio.tv.ui.components.LocalPlaybackAvailability
@@ -13,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import com.nuvio.tv.core.player.LocalBackgroundTrailerController
 import com.nuvio.tv.ui.screens.home.HOME_HERO_TRAILER_OWNER
 import com.nuvio.tv.ui.components.BackgroundTrailerLayer
+import com.nuvio.tv.ui.components.HERO_GROW_COVER_MS
+import com.nuvio.tv.ui.components.HeroGrow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -29,6 +32,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -181,6 +185,19 @@ private fun PlaybackNavHost(
                 ?.toBooleanStrictOrNull() == true
             if (isStreamToPlayer(from, to) && isAutoPlayNav) {
                 EnterTransition.None
+            } else if (
+                isZoomIntoDetail(from, to) &&
+                HeroGrow.armedFor(targetState.arguments?.getString("heroBackdropUrl")) != null
+            ) {
+                // The hero's picture grows inside the page, so the page itself only appears.
+                fadeIn(animationSpec = tween(HERO_GROW_COVER_MS))
+            } else if (
+                isZoomIntoDetail(from, to) &&
+                backgroundTrailerController?.isPinned(HOME_HERO_TRAILER_OWNER) == true
+            ) {
+                // The trailer grows behind the page and doesn't zoom with it; a zooming page would
+                // show the edges of its shade over the trailer.
+                fadeIn(animationSpec = tween(DETAIL_ZOOM_MS))
             } else if (isZoomIntoDetail(from, to)) {
                 fadeIn(animationSpec = tween(DETAIL_ZOOM_MS)) +
                     scaleIn(animationSpec = tween(DETAIL_ZOOM_MS), initialScale = 0.94f)
@@ -312,6 +329,7 @@ private fun PlaybackNavHost(
             HomeScreen(
                 onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
                     val heroBackdrop = HeroBackdropState.consumeAndClear()
+                    HeroGrow.arm(heroBackdrop)
                     navController.navigate(
                         Screen.Detail.createRoute(
                             itemId = itemId,
@@ -323,11 +341,13 @@ private fun PlaybackNavHost(
                 },
                 onContinueWatchingDetails = { item ->
                     val episode = (item as? ContinueWatchingItem.NextUp)?.info
+                    val heroBackdrop = HeroBackdropState.consumeAndClear()
+                    HeroGrow.arm(heroBackdrop)
                     navController.navigate(
                         Screen.Detail.createRoute(
                             itemId = item.contentId(),
                             itemType = item.contentType(),
-                            heroBackdropUrl = HeroBackdropState.consumeAndClear(),
+                            heroBackdropUrl = heroBackdrop,
                             entryEpisodeFocus = episode?.let { DetailEntryEpisodeFocus(it.videoId, it.season, it.episode) }
                         )
                     )
@@ -1485,11 +1505,6 @@ private fun PlaybackNavHost(
         }
 
         rootComposable(Screen.Settings.route) {
-            androidx.compose.runtime.CompositionLocalProvider(
-                com.nuvio.tv.ui.screens.settings.LocalOpenLiveTvSettings provides {
-                    navController.navigate(Screen.LiveTvSettings.route) { launchSingleTop = true }
-                }
-            ) {
             SettingsScreen(
                 showBuiltInHeader = !hideBuiltInHeaders,
                 onNavigateToAddons = { navController.navigate(Screen.AddonManager.route) },
@@ -1497,7 +1512,9 @@ private fun PlaybackNavHost(
                 onNavigateToCatalogOrder = { navController.navigate(Screen.CatalogOrder.route) },
                 onNavigateToCollections = { navController.navigate(Screen.Collections.route) },
                 onNavigateToAuthQrSignIn = { navController.navigate(Screen.AuthQrSignIn.route) },
-                onNavigateToManageProfiles = { navController.navigate(Screen.ManageProfiles.route) },
+                onNavigateToManageProfiles = { action, profileId ->
+                    navController.navigate(Screen.ManageProfiles.createRoute(action.name, profileId))
+                },
                 onNavigateToSupportersContributors = {
                     navController.navigate(Screen.SupportersContributors.route)
                 },
@@ -1506,7 +1523,6 @@ private fun PlaybackNavHost(
                 },
                 onNavigateToWatchParty = { navController.navigate(Screen.WatchParty.createRoute()) }
             )
-            }
         }
 
         composable(
@@ -1525,10 +1541,25 @@ private fun PlaybackNavHost(
             )
         }
 
-        composable(Screen.ManageProfiles.route) {
+        composable(
+            route = Screen.ManageProfiles.route,
+            arguments = listOf(
+                navArgument("action") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                },
+                navArgument("profileId") {
+                    type = NavType.IntType
+                    defaultValue = 0
+                }
+            )
+        ) { backStackEntry ->
+            val action = backStackEntry.arguments?.getString("action")
             ProfileSelectionScreen(
                 onProfileSelected = {},
                 screenMode = ProfileSelectionMode.Management,
+                directAction = ProfileAction.entries.firstOrNull { it.name == action },
+                directProfileId = backStackEntry.arguments?.getInt("profileId"),
                 onBackPress = { navController.popBackStack() }
             )
         }
@@ -1630,6 +1661,7 @@ private fun PlaybackNavHost(
             com.nuvio.tv.ui.screens.collection.FolderDetailScreen(
                 onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
                     val heroBackdrop = HeroBackdropState.consumeAndClear()
+                    HeroGrow.arm(heroBackdrop)
                     navController.navigate(Screen.Detail.createRoute(itemId, itemType, addonBaseUrl, heroBackdropUrl = heroBackdrop))
                 },
                 onBack = { navController.popBackStack() }

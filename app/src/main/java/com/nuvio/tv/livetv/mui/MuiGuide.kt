@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.unit.Dp
@@ -155,6 +156,8 @@ internal fun MuiGuide(
     onPreviewRect: (androidx.compose.ui.geometry.Rect?) -> Unit = {},
     /** The channel playing (for the "playing" tag on the video box). */
     playing: LiveChannel? = null,
+    /** NuvioTV fork: takes the highlight to the video box, from the last button of the toolbar above. */
+    previewFocus: GuidePreviewFocus? = null,
     /** Every group (the group list on the left is made from these, with playlist headings). */
     groups: List<com.nuvio.tv.livetv.model.ChannelGroup> = emptyList(),
     /** OK on a group locked by parental controls: the screen asks for the PIN. */
@@ -395,18 +398,20 @@ internal fun MuiGuide(
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.any { it.index == idx } }.first { it }
         if (!groupsOpen) focusNow(idx)
     }
-    // Another group picked: back to its first channel, at now.
+    // Another group picked: back to its first channel, at now. The channel playing instead when it is in this
+    // group: back from full screen, with a channel of another group opened there (Quick channels).
     LaunchedEffect(groupId, channels.firstOrNull()?.key) {
         if (groupId == seenGroup || channels.isEmpty()) return@LaunchedEffect
         seenGroup = groupId
-        listState.scrollToItem(0)
+        val row = if (groupsOpen) 0 else channels.indexOfFirst { it.key == startKey }.coerceAtLeast(0)
+        listState.scrollToItem((row - 2).coerceAtLeast(0))
         hScroll.scrollTo(slotScrollPx(focusTime, windowStart))
         // Browsing the group list: the highlight stays in the list (OK or Right goes to the channels).
         if (groupsOpen) return@LaunchedEffect
         // A typed channel number picks the row itself.
         if (jumpKey != null) return@LaunchedEffect
         delay(60)
-        focusNow(0)
+        focusNow(row)
     }
     com.nuvio.tv.livetv.ui.StalkerGuideRows(vm, listState, channels, focusTime / HALF_HOUR * HALF_HOUR)
     // Like the classic guide, read in blocks with a margin on either side. A
@@ -487,11 +492,25 @@ internal fun MuiGuide(
         }
     }
 
+    /** NuvioTV fork: Down on the video box goes back to where you were in the guide, not to the show right under it. */
+    fun leavePreview() {
+        val back = selected
+        scope.launch {
+            val row = channels.indexOfFirst { it.key == back?.first?.key }
+            val there = back != null && row >= 0 &&
+                runCatching { reqFor(if (onName) nameKey(back.first) else cellKey(back.first, back.second)).requestFocus() }.getOrDefault(false)
+            if (!there) focusNow(row.coerceAtLeast(0))
+        }
+    }
+
     // Read focus in its own composition scope. A D-pad step updates the header and selected
     // rows without invalidating the ruler, group controls or programme grid.
     val header: @Composable () -> Unit = {
-        val selection = selected?.takeIf { (_, p) -> p == null || (p.stopMs > windowStart && p.startMs < windowEnd) }
-        GuideInfoPanel(vm, settings, selection, now, use24h, playing, previewWidth, onPreviewRect, showSelectionHint = channels.isNotEmpty())
+        val selection = selected?.takeIf { (_, p) -> p == null || (p.stopMs > windowStart && p.startMs < windowEnd) }?.let { (ch, p) ->
+            // The listings can come in after the row took the focus (the guide's first moments).
+            if (p != null) ch to p else ch to (overrideOf(ch) ?: programs[ch.key]).orEmpty().firstOrNull { it.isLive(now) }
+        }
+        GuideInfoPanel(vm, settings, selection, now, use24h, playing, previewWidth, onPreviewRect, previewFocus, ::leavePreview, showSelectionHint = channels.isNotEmpty())
 
         // Going back through earlier shows loads ahead on its own, like the classic guide's window: once the highlight is
         // on an aired show within four hours of the window's left edge on a catch-up channel, three more hours are added
@@ -967,11 +986,11 @@ internal fun MuiGuide(
                                     }
                                 },
                                 onClick = { okChannel(ch) }, onLong = { onChannelMenu(ch) },
-                            ) { focused -> GuideNameCell(ch, settings, rowSel, nameW, focused, favorite = ch.key in favoriteKeys, playing = ch.key == playingKey, quality = guideQuality(ch, qualityMap, settings.showQualityBadges)) }
+                            ) { focused -> GuideNameCell(ch, settings, rowSel && !groupsOpen, nameW, focused, favorite = ch.key in favoriteKeys, playing = ch.key == playingKey, quality = guideQuality(ch, qualityMap, settings.showQualityBadges)) }
                         } else {
                             // Only the channel label observes row highlighting, not its programme list.
                             val label: @Composable () -> Unit = {
-                                GuideNameCell(ch, settings, rowSel, nameW, favorite = ch.key in favoriteKeys, playing = ch.key == playingKey, quality = guideQuality(ch, qualityMap, settings.showQualityBadges))
+                                GuideNameCell(ch, settings, rowSel && !groupsOpen, nameW, favorite = ch.key in favoriteKeys, playing = ch.key == playingKey, quality = guideQuality(ch, qualityMap, settings.showQualityBadges))
                             }
                             label()
                         }
@@ -1186,18 +1205,14 @@ private fun GuideNameCell(ch: LiveChannel, s: com.nuvio.tv.livetv.model.LiveTvSe
     Row(
         Modifier.width(nameW).fillMaxHeight().padding(vertical = 4.dp).padding(end = 12.dp)
             .clip(RoundedCornerShape(14.dp))
-            // The channel of the show you are on is marked, so the eye can follow the row. Browsing by channel name,
-            // the name under the highlight gets the same look as a highlighted show (lighter fill, accent bar).
-            .background(if (focused) Mui.Focus else if (rowSel) Mui.Card else Color.Transparent)
+            // NuvioTV fork: the highlight looks as in the rest of the app; the channel of the show you are on
+            // only gets a soft accent fill, so the eye can follow the row.
+            .guideHighlight(focused, marked = rowSel, accent = accent)
             .drawBehind {
-                if (focused) drawRoundRect(
+                // Settings › Live TV › Mark the playing channel: a small bar, as an outline would read as the highlight.
+                if (playing && s.markPlayingChannel && !focused) drawRoundRect(
                     accent, Offset(0f, size.height * 0.2f), Size(4.dp.toPx(), size.height * 0.6f),
                     androidx.compose.ui.geometry.CornerRadius(2.dp.toPx(), 2.dp.toPx()),
-                )
-                // Settings › Live TV › Mark the playing channel: an outline around the channel that is playing.
-                if (playing && s.markPlayingChannel && !focused) drawRoundRect(
-                    accent, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(14.dp.toPx(), 14.dp.toPx()),
                 )
             }
             .padding(start = 8.dp, end = 10.dp),
@@ -1207,7 +1222,7 @@ private fun GuideNameCell(ch: LiveChannel, s: com.nuvio.tv.livetv.model.LiveTvSe
         // her zaman adın solunda.
         val numberAside = s.showChannelNumbers
         if (numberAside) {
-            MuiText("${ch.number}", size = if (s.showChannelNames) 15 else 17, weight = FontWeight.SemiBold, color = Mui.Dim, modifier = Modifier.width(if (s.showChannelNames) 46.dp else 56.dp))
+            MuiText("${ch.number} ·", size = if (s.showChannelNames) 15 else 17, weight = FontWeight.SemiBold, color = Mui.Dim, modifier = Modifier.widthIn(min = if (s.showChannelNames) 46.dp else 56.dp))
         }
         if (s.showChannelLogos) {
             // Wider slots so wide logos read at a glance; bigger still when names are off.
@@ -1559,6 +1574,8 @@ private fun GuideInfoPanel(
     playing: LiveChannel?,
     previewWidth: Dp,
     onPreviewRect: (androidx.compose.ui.geometry.Rect?) -> Unit,
+    previewFocus: GuidePreviewFocus?,
+    onPreviewDown: () -> Unit,
     showSelectionHint: Boolean,
 ) {
     val details = settings.showProgramDetails
@@ -1569,23 +1586,27 @@ private fun GuideInfoPanel(
     val hid = remember(settings.guideInfoHidden) { BarPart.parse(settings.guideInfoHidden) }
     // The board's open look: no card behind the info panel (the classic look's Guide darkness doesn't apply here).
     Row(
-        Modifier.fillMaxWidth().height(if (small) 104.dp else 156.dp),
+        Modifier.fillMaxWidth().height(guidePanelHeight(settings)),
         horizontalArrangement = Arrangement.spacedBy(if (small) 14.dp else 20.dp),
     ) {
         val ch = selected?.first
         val p = selected?.second
         if (details) {
+            // The channel's logo stands in the poster's place for good (not only while a poster is looked up).
+            var logoInPosterPlace by remember { mutableStateOf(false) }
             if (BarPart.POSTER !in hid) {
                 val poster by androidx.compose.runtime.produceState<String?>(null, ch?.key, p?.startMs, settings.showPosters, vm.matchFixes.collectAsState().value) {
                     value = null
-                    if (ch == null || !settings.showPosters) return@produceState
+                    if (ch == null) return@produceState
+                    if (!settings.showPosters) { logoInPosterPlace = true; return@produceState }
                     if (com.nuvio.tv.livetv.data.LiveTvPosterResolver.isChannelFiller(ch, p)) {
-                        delay(250); value = vm.channelPoster(ch, p); return@produceState
+                        delay(250); value = vm.channelPoster(ch, p); logoInPosterPlace = value.isNullOrBlank(); return@produceState
                     }
-                    if (p == null || com.nuvio.tv.livetv.data.LiveTvRepository.isPlaceholderTitle(p.title)) return@produceState
+                    if (p == null || com.nuvio.tv.livetv.data.LiveTvRepository.isPlaceholderTitle(p.title)) { logoInPosterPlace = true; return@produceState }
                     delay(250) // no lookup for every show while moving quickly
                     // Your poster service's poster; the guide's own image only if it has none.
                     value = vm.posterFor(p.title, p, ch) ?: p.icon?.takeIf { it.isNotBlank() }
+                    logoInPosterPlace = value.isNullOrBlank()
                 }
                 // NuvioTV fork: vurgu rengi (Ayarlar > Görünüm, posterden vurgu) odaktaki programın posterinden gelir.
                 // Son bulunan poster tutulur: odak değişirken poster yeniden aranırken renk tema rengine sıçramaz.
@@ -1598,18 +1619,25 @@ private fun GuideInfoPanel(
                 // kapalı) kutuda kanal logosu görünür.
                 val shown = poster
                 Box(
-                    Modifier.fillMaxHeight().aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)).background(Mui.Raised),
+                    Modifier.fillMaxHeight().aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     val logo: @Composable () -> Unit = {
-                        if (ch != null) MuiLogo(ch.logo, if (small) 40.dp else 54.dp, name = ch.name)
+                        // No box behind it, and nearly as wide as the poster's place.
+                        if (ch != null) MuiLogo(ch.logo, guidePanelHeight(settings) * 0.42f, wide = 1.5f, name = ch.name, trim = true)
                     }
                     if (!shown.isNullOrBlank()) com.nuvio.tv.livetv.ui.LivePosterImage(shown, Modifier.fillMaxSize()) { logo() }
                     else logo()
                 }
             }
             // ---- what's on
-            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(if (small) 3.dp else 5.dp)) {
+            val info = rememberMuiShowInfo(vm, ch, p)
+            // Nothing is known but the channel: its name once, a line saying so, level with the logo.
+            val noInfo = ch != null && p == null && info.about.isNullOrBlank() && info.description.isNullOrBlank()
+            Column(
+                Modifier.weight(1f).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(if (small) 3.dp else 5.dp, if (noInfo) Alignment.CenterVertically else Alignment.Top),
+            ) {
                 if (ch == null) {
                     if (showSelectionHint) {
                         MuiText(stringResource(R.string.mui_move_over_a_show_to_see_it_here), size = 17, color = Mui.Dim)
@@ -1617,7 +1645,6 @@ private fun GuideInfoPanel(
                     return@Column
                 }
                 val infoDays = com.nuvio.tv.livetv.ui.rememberGuideDayLabels()
-                val info = rememberMuiShowInfo(vm, ch, p)
                 val full = info.program ?: p
                 val fromName = p?.channelNameSchedule != null
                 val live = p != null && !fromName && p.isLive(now)
@@ -1632,12 +1659,14 @@ private fun GuideInfoPanel(
                 if (!small && GuideInfoPart.CHANNEL !in hid) {
                     val label = buildList {
                         if (settings.showChannelNumbers) add("${ch.number}")
-                        add(ch.name)
+                        // Without a show the title below is the channel's name already.
+                        if (!noInfo || GuideInfoPart.TITLE in hid) add(ch.name)
                         if (whenText != null) add(whenText)
                         if (playlist != null) add(playlist)
                     }.joinToString(" · ")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (settings.showChannelLogos) { MuiLogo(ch.logo, 28.dp, name = ch.name); Spacer(Modifier.width(10.dp)) }
+                    val bigLogo = BarPart.POSTER !in hid && (logoInPosterPlace || noInfo)
+                    if (label.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (settings.showChannelLogos && !bigLogo) { MuiLogo(ch.logo, 28.dp, name = ch.name); Spacer(Modifier.width(10.dp)) }
                         MuiText(label, size = 15, weight = FontWeight.SemiBold, color = Mui.Text.copy(alpha = 0.72f))
                     }
                 }
@@ -1692,6 +1721,14 @@ private fun GuideInfoPanel(
                         }
                     }
                 }
+                if (noInfo) {
+                    // Not said straight away: the listings may still be on their way. Its place is kept.
+                    val sure by androidx.compose.runtime.produceState(false, ch.key) { value = false; delay(NO_INFO_AFTER_MS); value = true }
+                    MuiText(
+                        stringResource(R.string.iptv_guide_no_program_info), size = if (small) 14 else 15,
+                        color = if (sure) Mui.Dim else Color.Transparent,
+                    )
+                }
                 // The description last, in as many lines as the room left holds (the small top included, as in the classic
                 // guide). Measured last, so the lines above it never push it out of sight.
                 // A 24/7 channel with nothing listed has no show, but its show's description (found by the channel's name) still goes here.
@@ -1709,19 +1746,33 @@ private fun GuideInfoPanel(
             }
         } else Spacer(Modifier.weight(1f))
         // ---- the video box (16:9): the screen draws the playing channel's picture here
-        if (preview) Box(
+        if (preview) MuiFocusBox(
             // Use the space reserved at the end of the toolbar above. Keep the bottom
             // on the info panel baseline so the timeline never loses a channel row.
             Modifier.width(previewWidth).fillMaxHeight().wrapContentHeight(Alignment.Bottom, unbounded = true)
-                .aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp)).background(Color.Black)
+                .aspectRatio(16f / 9f)
                 .onGloballyPositioned { onPreviewRect(it.boundsInWindow()) }
-        ) {
+                // Reached only through [GuidePreviewFocus.enter]: no other focus move ever lands here by accident.
+                .focusProperties { canFocus = previewFocus?.open == true }
+                .onPreviewKeyEvent { e ->
+                    val arrow = e.key == Key.DirectionLeft || e.key == Key.DirectionRight || e.key == Key.DirectionUp || e.key == Key.DirectionDown
+                    if (arrow && e.type == KeyEventType.KeyDown) {
+                        if (e.key == Key.DirectionLeft) previewFocus?.onLeft?.invoke()
+                        if (e.key == Key.DirectionDown) onPreviewDown()
+                    }
+                    arrow
+                },
+            shape = RoundedCornerShape(14.dp), scale = 1f, requester = previewFocus?.requester,
+            onFocusChange = { if (!it) previewFocus?.open = false },
+            onClick = { if (playing != null) previewFocus?.onOk?.invoke() },
+        ) { _ ->
+            Box(Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(Color.Black))
             if (playing != null && !small) {
                 Box(
                     Modifier.align(Alignment.BottomStart).padding(10.dp).clip(RoundedCornerShape(50)).background(Color(0x99000000))
                         .padding(horizontal = 9.dp, vertical = 3.dp)
                 ) {
-                    MuiText("${playing.number} ${playing.name} · " + stringResource(R.string.mpb_playing), size = 12, weight = FontWeight.SemiBold)
+                    MuiText("${playing.number} · ${playing.name} · " + stringResource(R.string.mpb_playing), size = 12, weight = FontWeight.SemiBold)
                 }
             }
         }
@@ -1759,12 +1810,16 @@ private fun GuideGroupColumn(
 ) {
     val scope = rememberCoroutineScope()
     var searchFocused by remember { mutableStateOf(false) }
+    // NuvioTV fork: the group shown follows the highlight a moment later. Marking it meanwhile would leave a second
+    // highlight behind, so it is marked only while the highlight is somewhere the group does not follow.
+    var groupFollowsFocus by remember { mutableStateOf(false) }
     val categoryFocus = remember(listState, scope) { MuiCategoryFocus(listState, scope) }
     val at = muiSelectedIndex(rows, selectedId, groups)
     val towardList = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) Key.DirectionLeft else Key.DirectionRight
     val towardEdge = if (towardList == Key.DirectionRight) Key.DirectionLeft else Key.DirectionRight
     Column(
         Modifier.width(width).fillMaxHeight().padding(end = 10.dp)
+            .onFocusChanged { if (!it.hasFocus) groupFollowsFocus = false }
             .onPreviewKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent e.key == towardList
                 when {
@@ -1789,11 +1844,12 @@ private fun GuideGroupColumn(
         Box(Modifier.fillMaxWidth().height(rulerHeight), contentAlignment = Alignment.BottomStart) {
             MuiFocusBox(
                 Modifier.fillMaxWidth().padding(bottom = 6.dp).height(40.dp),
-                shape = RoundedCornerShape(14.dp), scale = 1f, requester = searchReq,
-                onFocusChange = { searchFocused = it }, onClick = onSearch,
+                shape = RoundedCornerShape(14.dp), scale = 1f, ring = false, requester = searchReq,
+                onFocusChange = { searchFocused = it; if (it) groupFollowsFocus = false }, onClick = onSearch,
             ) { focused ->
                 Row(
-                    Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(if (focused) Mui.Focus else Mui.Sheer).padding(horizontal = 14.dp),
+                    Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(Mui.Sheer)
+                        .guideHighlight(focused, marked = false, accent = Mui.accent).padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     androidx.compose.material3.Icon(Icons.Filled.Search, null, tint = if (focused) Mui.Text else Mui.Dim, modifier = Modifier.size(20.dp))
@@ -1816,14 +1872,16 @@ private fun GuideGroupColumn(
                                 e, folded = h in collapsed,
                                 holdsSelected = groups.any { it.id == selectedId && it.section == h },
                                 requester = requester, modifier = trackFocus,
+                                onFocus = { groupFollowsFocus = false },
                                 onOk = { onToggleHeading(h) },
                                 onLong = { onPlaylistMenu(h) },
                             )
                         } else e.group?.let { g ->
                             GuideGroupTile(
-                                g, selected = g.id == selectedId, requester = requester, modifier = trackFocus,
+                                g, marked = g.id == selectedId && !groupFollowsFocus, requester = requester, modifier = trackFocus,
                                 showCount = settings.showGroupCounts, showIcon = settings.groupIcons,
-                                onFocus = { onFocusGroup(g) }, onOk = { onPick(g) },
+                                // A locked group waits for its PIN, so the group shown stays marked.
+                                onFocus = { groupFollowsFocus = !g.locked; onFocusGroup(g) }, onOk = { onPick(g) },
                                 onLong = { if (g.id != com.nuvio.tv.livetv.model.ChannelGroup.SEARCH) onGroupMenu(g) },
                             )
                         }
@@ -1834,11 +1892,68 @@ private fun GuideGroupColumn(
     }
 }
 
+/** NuvioTV fork: how the highlight gets to the guide's video box and away from it again. */
+internal class GuidePreviewFocus {
+    val requester = FocusRequester()
+    var open by mutableStateOf(false)
+    var onLeft: () -> Unit = {}
+    var onOk: () -> Unit = {}
+
+    /** False when the box could not take the highlight. */
+    fun enter(): Boolean {
+        open = true
+        val ok = runCatching { requester.requestFocus() }.getOrDefault(false)
+        if (!ok) open = false
+        return ok
+    }
+}
+
+private const val NO_INFO_AFTER_MS = 700L
+
+/** NuvioTV fork: the height of the guide's info panel; the preview's size follows it. */
+internal fun guidePanelHeight(s: com.nuvio.tv.livetv.model.LiveTvSettings): Dp = when {
+    s.smallHeader -> 104.dp
+    s.largeHeader -> 196.dp
+    else -> 156.dp
+}
+
+/** Small, Normal, Large, and round again. */
+internal fun nextGuideTopSize(s: com.nuvio.tv.livetv.model.LiveTvSettings) = when {
+    s.smallHeader -> s.copy(smallHeader = false, largeHeader = false)
+    s.largeHeader -> s.copy(smallHeader = true, largeHeader = false)
+    else -> s.copy(largeHeader = true)
+}
+
+internal fun guideTopSizeLabel(s: com.nuvio.tv.livetv.model.LiveTvSettings): Int = when {
+    s.smallHeader -> R.string.row_size_small
+    s.largeHeader -> R.string.row_size_large
+    else -> R.string.iptv_settings_normal
+}
+
+/**
+ * NuvioTV fork: the highlight of the app's menus (faint accent fill, thin accent outline) for the guide's channels and
+ * groups. [marked] is the softer fill of something chosen that does not have the highlight.
+ */
+private fun Modifier.guideHighlight(focused: Boolean, marked: Boolean, accent: Color): Modifier = drawBehind {
+    val r = 14.dp.toPx()
+    if (focused || marked) {
+        drawRoundRect(accent.copy(alpha = if (focused) 0.16f else 0.10f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r))
+    }
+    if (focused) {
+        val bw = 1.5.dp.toPx()
+        drawRoundRect(
+            accent, Offset(bw / 2f, bw / 2f), Size(size.width - bw, size.height - bw),
+            androidx.compose.ui.geometry.CornerRadius(r - bw / 2f, r - bw / 2f),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(bw),
+        )
+    }
+}
+
 /** One group in the guide's group list: the guide row's height and its cells' rounded shape. */
 @Composable
 private fun GuideGroupTile(
     g: com.nuvio.tv.livetv.model.ChannelGroup,
-    selected: Boolean,
+    marked: Boolean,
     requester: FocusRequester?,
     showCount: Boolean,
     showIcon: Boolean,
@@ -1849,38 +1964,20 @@ private fun GuideGroupTile(
 ) {
     MuiFocusBox(
         modifier.fillMaxWidth().height(ROW_H).padding(vertical = 4.dp, horizontal = 2.dp),
-        shape = RoundedCornerShape(14.dp), scale = 1f, requester = requester,
+        shape = RoundedCornerShape(14.dp), scale = 1f, ring = false, requester = requester,
         onFocusChange = { if (it) onFocus() }, onClick = onOk, onLong = onLong,
     ) { focused ->
         val accent = Mui.accent
-        val lit = focused || selected
-        // NuvioTV fork (A tasarımı): grupların arkasında kutu yok; ekrandaki grup vurgu rengiyle dolu,
-        // odak üzerindeyse biraz açılır. Odaktaki diğer gruplar eskisi gibi açık dolgu ve vurgu çubuğu alır.
-        val onSel = Mui.onAccent
+        val lit = focused || marked
         Row(
-            Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp))
-                .background(
-                    when {
-                        selected && focused -> androidx.compose.ui.graphics.lerp(accent, Color.White, 0.18f)
-                        selected -> accent
-                        focused -> Mui.Focus
-                        else -> Color.Transparent
-                    }
-                )
-                .drawBehind {
-                    if (focused && !selected) {
-                        drawRoundRect(
-                            accent, Offset(0f, size.height * 0.2f), Size(4.dp.toPx(), size.height * 0.6f),
-                            androidx.compose.ui.geometry.CornerRadius(2.dp.toPx(), 2.dp.toPx()),
-                        )
-                    }
-                }
+            // Only its white text tells the group shown while the highlight is on a heading: a fill looks like a second one.
+            Modifier.fillMaxSize().guideHighlight(focused, marked = false, accent = accent)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (showIcon) {
                 Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                    val tint = if (selected) onSel else if (lit) Mui.Text else Mui.Dim
+                    val tint = if (lit) Mui.Text else Mui.Dim
                     when (g.id) {
                         com.nuvio.tv.livetv.model.ChannelGroup.FAVORITES ->
                             androidx.compose.material3.Icon(Icons.Filled.Star, null, tint = Mui.Star, modifier = Modifier.size(22.dp))
@@ -1899,11 +1996,11 @@ private fun GuideGroupTile(
             }
             MuiText(
                 if (g.id == com.nuvio.tv.livetv.model.ChannelGroup.RECENT) stringResource(R.string.mui_recents) else g.title,
-                size = 17, weight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                color = if (selected) onSel else if (lit) Mui.Text else Mui.Dim, modifier = Modifier.weight(1f),
+                size = 17, weight = FontWeight.SemiBold,
+                color = if (lit) Mui.Text else Mui.Dim, modifier = Modifier.weight(1f),
             )
-            if (g.locked) androidx.compose.material3.Icon(Icons.Filled.Lock, null, tint = if (selected) onSel else Mui.Dim, modifier = Modifier.padding(end = 6.dp).size(15.dp))
-            if (showCount) MuiText("${g.count}", size = 16, weight = FontWeight.SemiBold, color = if (selected) onSel.copy(alpha = 0.7f) else Mui.Dim)
+            if (g.locked) androidx.compose.material3.Icon(Icons.Filled.Lock, null, tint = Mui.Dim, modifier = Modifier.padding(end = 6.dp).size(15.dp))
+            if (showCount) MuiText("${g.count}", size = 16, weight = FontWeight.SemiBold, color = Mui.Dim)
         }
     }
 }
@@ -1915,16 +2012,18 @@ private fun GuidePlaylistHeading(
     folded: Boolean,
     holdsSelected: Boolean,
     requester: FocusRequester?,
+    onFocus: () -> Unit,
     onOk: () -> Unit,
     onLong: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     MuiFocusBox(
         modifier.fillMaxWidth().height(ROW_H).padding(vertical = 4.dp, horizontal = 2.dp),
-        shape = RoundedCornerShape(14.dp), scale = 1f, requester = requester, onClick = onOk, onLong = onLong,
+        shape = RoundedCornerShape(14.dp), scale = 1f, ring = false, requester = requester,
+        onFocusChange = { if (it) onFocus() }, onClick = onOk, onLong = onLong,
     ) { focused ->
         Row(
-            Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(if (focused) Mui.Focus else Color.Transparent).padding(horizontal = 14.dp),
+            Modifier.fillMaxSize().guideHighlight(focused, marked = false, accent = Mui.accent).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             androidx.compose.material3.Icon(

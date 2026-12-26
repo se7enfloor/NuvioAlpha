@@ -25,13 +25,15 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.dp
 import com.nuvio.tv.domain.model.CardDepthStyle
 import com.nuvio.tv.domain.model.CardDepthSurface
+import com.nuvio.tv.domain.model.CardLightStyle
 import com.nuvio.tv.ui.theme.UiEffects
 import kotlin.math.exp
 
 val LocalCardDepthStyle = staticCompositionLocalOf { CardDepthStyle() }
 
 /**
- * Card focus light, as Nuvio Legacy draws it since 2.0.5 (gfx.c GFX_CARD, revela.h):
+ * Card focus light. [CardLightStyle.GLASS] is in GlassFocusLight.kt; [CardLightStyle.STAGE] is as
+ * Nuvio Legacy draws it since 2.0.5 (gfx.c GFX_CARD, revela.h):
  *
  * - Depth effect on: the focused card carries a thin diagonal light band. On focus it slides in
  *   from outside the bottom-left corner to its resting place in the middle (520 ms, cubic
@@ -58,10 +60,12 @@ fun Modifier.nuvioCardDepth(
     }
     if (focused == null) return base
     val intensity = if (style.isEnabledFor(surface)) style.sheenStrength.coerceIn(0, 100) / 100f else 0f
-    return base.legacyFocusLight(focused = focused, intensity = intensity)
+    val glass = if (style.lightStyle == CardLightStyle.GLASS) shape else null
+    return base.focusLight(focused = focused, intensity = intensity, glass = glass)
 }
 
-private fun Modifier.legacyFocusLight(focused: Boolean, intensity: Float): Modifier = composed {
+/** [glass] is the card's shape for the glass light, null for the stage light. */
+private fun Modifier.focusLight(focused: Boolean, intensity: Float, glass: Shape?): Modifier = composed {
     val lightMode by UiEffects.lightMode.collectAsState()
     // Legacy NV_MOLA_FOCO: 95 % in about 120 ms, no overshoot.
     val focus by animateFloatAsState(
@@ -71,7 +75,7 @@ private fun Modifier.legacyFocusLight(focused: Boolean, intensity: Float): Modif
         label = "cardFocusLight"
     )
     val sweep = remember { Animatable(0f) }
-    LaunchedEffect(focused, intensity, lightMode) {
+    LaunchedEffect(focused, intensity, lightMode, glass != null) {
         if (!focused) {
             sweep.snapTo(0f)
             return@LaunchedEffect
@@ -83,7 +87,11 @@ private fun Modifier.legacyFocusLight(focused: Boolean, intensity: Float): Modif
             sweep.snapTo(0f)
         } else {
             sweep.snapTo(LEGACY_SWEEP_START)
-            sweep.animateTo(0f, tween(LEGACY_SWEEP_MS, easing = LegacySweepEasing))
+            sweep.animateTo(
+                0f,
+                if (glass != null) tween(GLASS_SWEEP_MS, easing = GlassSweepEasing)
+                else tween(LEGACY_SWEEP_MS, easing = LegacySweepEasing)
+            )
         }
     }
     drawWithContent {
@@ -92,7 +100,10 @@ private fun Modifier.legacyFocusLight(focused: Boolean, intensity: Float): Modif
         // cor *= 0.80 out of focus, (0.80 + 0.20 f) in it: a black veil of 20 % (1 - f).
         val veil = 0.20f * (1f - f)
         if (veil > 0.002f) drawRect(Color.Black.copy(alpha = veil))
-        if (f > 0.004f && intensity > 0f) drawLegacyLightBand(sweep.value, f * intensity)
+        if (f > 0.004f && intensity > 0f) {
+            if (glass != null) drawGlassLight(glass, 1f - sweep.value, f * intensity)
+            else drawLegacyLightBand(sweep.value, f * intensity)
+        }
     }
 }
 

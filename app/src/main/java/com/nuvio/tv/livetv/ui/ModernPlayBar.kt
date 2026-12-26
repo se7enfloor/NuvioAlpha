@@ -177,14 +177,12 @@ internal fun ModernPlayBar(
                 Row(Modifier.onGloballyPositioned { headBottomPx = it.positionInParent().y + it.size.height }, verticalAlignment = Alignment.CenterVertically) {
                     if (posterShown) Spacer(Modifier.width(posterW + 14.dp))
                     if (showChannel && !channel.logo.isNullOrBlank()) {
-                        Box(
-                            Modifier.size(width = 44.dp, height = 32.dp).background(Color.White.copy(alpha = 0.10f), RoundedCornerShape(7.dp)),
-                            contentAlignment = Alignment.Center
-                        ) { ChannelLogo(channel.logo, backup = channel.logoBackup, size = 26.dp) }
+                        // NuvioTV fork: no box behind it, as tall as the two lines beside it.
+                        ChannelLogo(channel.logo, backup = channel.logoBackup, size = 38.dp)
                         Spacer(Modifier.width(12.dp))
                     }
                     Column(Modifier.weight(1f)) {
-                        val head = if (showChannel) ((if (showNumber) "${channel.number}  " else "") + channel.name) else marks.title
+                        val head = if (showChannel) ((if (showNumber) "${channel.number} · " else "") + channel.name) else marks.title
                         LiveText(head, size = 15.sp, weight = FontWeight.Bold, color = colors.TextPrimary, maxLines = 1)
                         val times = timeline?.takeIf { mode == PanelMode.LIVE }?.let { it.leftLabel + " – " + it.rightLabel }
                         val second = listOfNotNull(
@@ -616,22 +614,23 @@ private fun ModernRecentRow(recent: List<PanelRecent>, focus: Int?, showClear: B
             item(key = "ch:" + r.channel.key) {
                 val f = focus == i + 1
                 val watching = r.channel.key == playingKey
-                QuickTile(f, watching, 168.dp) {
+                // NuvioTV fork: no number (these channels come from different groups, so it says nothing here);
+                // the logo is as tall as both lines instead.
+                QuickTile(f, watching, 184.dp) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (!r.channel.logo.isNullOrBlank()) {
-                            ChannelLogo(r.channel.logo, backup = r.channel.logoBackup, size = 16.dp)
-                            Spacer(Modifier.width(6.dp))
+                            ChannelLogo(r.channel.logo, backup = r.channel.logoBackup, size = 30.dp)
+                            Spacer(Modifier.width(8.dp))
                         }
-                        LiveText(
-                            (if (showNumber) "${r.channel.number}  " else "") + r.channel.name,
-                            size = 12.sp, weight = FontWeight.Bold, color = colors.TextPrimary, marquee = f, modifier = Modifier.weight(1f, fill = false)
-                        )
+                        Column(Modifier.weight(1f)) {
+                            LiveText(r.channel.name, size = 12.sp, weight = FontWeight.Bold, color = colors.TextPrimary, marquee = f)
+                            LiveText(
+                                if (watching) stringResource(R.string.mpb_playing) + (r.title?.let { " · " + titleMarks(it).title } ?: "")
+                                else r.title?.let { titleMarks(it).title } ?: " ",
+                                size = 10.sp, color = colors.TextSecondary, marquee = f
+                            )
+                        }
                     }
-                    LiveText(
-                        if (watching) stringResource(R.string.mpb_playing) + (r.title?.let { " · " + titleMarks(it).title } ?: "")
-                        else r.title?.let { titleMarks(it).title } ?: " ",
-                        size = 10.sp, color = colors.TextSecondary, marquee = f
-                    )
                 }
             }
         }

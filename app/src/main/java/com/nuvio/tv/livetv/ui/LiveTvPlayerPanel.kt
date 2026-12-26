@@ -409,7 +409,7 @@ internal fun LiveTvPlayerPanel(
                                     Spacer(Modifier.width(8.dp))
                                 }
                                 if (showNumber) {
-                                    LiveText("${channel.number}", size = 13.sp, weight = FontWeight.Bold, color = colors.TextPrimary)
+                                    LiveText("${channel.number} ·", size = 13.sp, weight = FontWeight.Bold, color = colors.TextPrimary)
                                     Spacer(Modifier.width(6.dp))
                                 }
                                 LiveText(channel.name, size = 13.sp, color = colors.TextSecondary, maxLines = 1, modifier = Modifier.widthIn(max = 320.dp))

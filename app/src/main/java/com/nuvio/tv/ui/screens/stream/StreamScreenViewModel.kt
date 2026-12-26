@@ -622,6 +622,15 @@ class StreamScreenViewModel @Inject constructor(
                 contentId?.let { bingeGroupCacheDataStore.getInfoHash(it) }
             } else null
 
+            // IPTV only stands in for the others once they had their chance: every source has answered,
+            // or the wait the user set is over. With no wait, or no limit, the first answer is not enough.
+            var iptvMayFillIn = false
+            fun iptvStandsBy(data: List<AddonStreams>?): Boolean =
+                !iptvMayFillIn && !recommendsAutomatically &&
+                    playerSettings.streamAutoPlayIptvAllowed &&
+                    playerSettings.streamAutoPlaySource == com.nuvio.tv.data.local.StreamAutoPlaySource.ALL_SOURCES &&
+                    data?.any { it.addonName == com.nuvio.tv.data.iptv.XtreamVodRepository.GROUP_NAME } == true
+
             fun applySuccess(addonStreamGroups: List<AddonStreams>, isAllLoaded: Boolean) {
                 val orderedAddonStreams = StreamAutoPlaySelector.orderAddonStreams(
                     addonStreamGroups,
@@ -709,6 +718,7 @@ class StreamScreenViewModel @Inject constructor(
                         installedAddonNames = installedAddonOrder.toSet(),
                         selectedAddons = playerSettings.streamAutoPlaySelectedAddons,
                         selectedPlugins = playerSettings.streamAutoPlaySelectedPlugins,
+                        iptvAllowed = playerSettings.streamAutoPlayIptvAllowed,
                         preferredBingeGroup = persistedBingeGroup,
                         preferBingeGroupInSelection = true,
                         bingeGroupOnly = true,
@@ -734,10 +744,12 @@ class StreamScreenViewModel @Inject constructor(
                         installedAddonNames = installedAddonOrder.toSet(),
                         selectedAddons = playerSettings.streamAutoPlaySelectedAddons,
                         selectedPlugins = playerSettings.streamAutoPlaySelectedPlugins,
+                        iptvAllowed = playerSettings.streamAutoPlayIptvAllowed,
                         preferredBingeGroup = if (recommendsAutomatically) previousBingeGroup else persistedBingeGroup,
                         preferBingeGroupInSelection = persistedBingeGroup != null,
                         isEpisode = episode != null,
-                        runtimeMinutes = _uiState.value.runtime
+                        runtimeMinutes = _uiState.value.runtime,
+                        iptvMayFillIn = iptvMayFillIn
                     )
                 }
                 if (selectedAutoPlayStream != null) {
@@ -805,6 +817,7 @@ class StreamScreenViewModel @Inject constructor(
                             installedAddonNames = installedAddonOrder.toSet(),
                             selectedAddons = if (recommendsAutomatically) playerSettings.streamAutoPlaySelectedAddons else emptySet(),
                             selectedPlugins = if (recommendsAutomatically) playerSettings.streamAutoPlaySelectedPlugins else emptySet(),
+                            iptvAllowed = !recommendsAutomatically || playerSettings.streamAutoPlayIptvAllowed,
                             preferredBingeGroup = previousBingeGroup,
                             isEpisode = episode != null,
                             runtimeMinutes = _uiState.value.runtime
@@ -934,6 +947,7 @@ class StreamScreenViewModel @Inject constructor(
                             installedAddonNames = installedAddonOrder.toSet(),
                             selectedAddons = playerSettings.streamAutoPlaySelectedAddons,
                             selectedPlugins = playerSettings.streamAutoPlaySelectedPlugins,
+                            iptvAllowed = playerSettings.streamAutoPlayIptvAllowed,
                             preferredBingeGroup = previousBingeGroup,
                             isEpisode = episode != null,
                             runtimeMinutes = runtimeMinutes
@@ -986,7 +1000,7 @@ class StreamScreenViewModel @Inject constructor(
                                             s.isTorrent() && s.debridCacheStatus?.state == com.nuvio.tv.domain.model.StreamDebridCacheState.CHECKING
                                         }
                                     }
-                                    if (!hasCheckingTorrents) {
+                                    if (!hasCheckingTorrents && !iptvStandsBy(result.data)) {
                                         autoPlayHandledForSession = true
                                         directAutoPlayFlowEnabledForSession = false
                                         updateUiStateIfChanged {
@@ -1015,6 +1029,7 @@ class StreamScreenViewModel @Inject constructor(
                                     installedAddonNames = installedAddonOrder.toSet(),
                                     selectedAddons = playerSettings.streamAutoPlaySelectedAddons,
                                     selectedPlugins = playerSettings.streamAutoPlaySelectedPlugins,
+                                    iptvAllowed = playerSettings.streamAutoPlayIptvAllowed,
                                     preferredBingeGroup = persistedBingeGroup,
                                     preferBingeGroupInSelection = true,
                                     bingeGroupOnly = true,
@@ -1064,6 +1079,7 @@ class StreamScreenViewModel @Inject constructor(
                         }
                     }
                 }
+                iptvMayFillIn = true
                 // All addons finished — run auto-select if not yet triggered
                 if (!autoSelectTriggered) {
                     autoSelectTriggered = true
@@ -1098,6 +1114,7 @@ class StreamScreenViewModel @Inject constructor(
             val timeoutMs = playerSettings.streamAutoPlayTimeoutSeconds * 1_000L
             if (PlayerSettings.isBoundedTimeout(playerSettings.streamAutoPlayTimeoutSeconds)) {
                 delay(timeoutMs)
+                iptvMayFillIn = true
             }
             timeoutElapsed = true
             val directDebridLoadedByTimeout = !directDebridAvailable ||
@@ -1122,7 +1139,7 @@ class StreamScreenViewModel @Inject constructor(
                         s.isTorrent() && s.debridCacheStatus?.state == com.nuvio.tv.domain.model.StreamDebridCacheState.CHECKING
                     }
                 } == true
-                if (!hasCheckingTorrents) {
+                if (!hasCheckingTorrents && !iptvStandsBy(lastSuccessData)) {
                     autoPlayHandledForSession = true
                     directAutoPlayFlowEnabledForSession = false
                     updateUiStateIfChanged {
@@ -1160,6 +1177,7 @@ class StreamScreenViewModel @Inject constructor(
                 )
                 if ((directAutoPlayFlowEnabledForSession && !resolvedAutoPlayTarget) || phantomStuck) {
                     Log.w(TAG, "Direct autoplay hard timeout reached; falling back to manual selection")
+                    iptvMayFillIn = true
                     lastSuccessData?.let {
                         if (!autoSelectTriggered) {
                             autoSelectTriggered = true
@@ -1717,7 +1735,7 @@ class StreamScreenViewModel @Inject constructor(
     suspend fun resolveAutoPlayStreamForPlayback(stream: Stream, progressPercent: Double = 0.0): StreamPlaybackInfo? {
         val settings = playerSettingsDataStore.playerSettings.first()
         // Usenet keeps its own fallback to the next Usenet results.
-        if (!settings.streamAutoPlayFallbackActive || stream.isUsenet()) {
+        if (!settings.fallsBackFrom(stream.addonName) || stream.isUsenet()) {
             return resolveStreamForPlayback(stream, progressPercent = progressPercent)
         }
         if (!stream.isExternal()) {

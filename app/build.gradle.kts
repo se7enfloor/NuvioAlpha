@@ -140,7 +140,7 @@ android {
         minSdk = 24
         targetSdk = 36
         versionCode = 1089
-        versionName = "1.2.0-beta.10.2"
+        versionName = "1.2.0-beta.10.3"
         // Canlı TV (NuvioPlusIPTV'den): hızlı "baştan izle" başlangıcı; -PfastTsRewind=false kapatır.
         buildConfigField("boolean", "FAST_TS_REWIND",
             (providers.gradleProperty("fastTsRewind").orNull?.toBoolean() ?: true).toString())

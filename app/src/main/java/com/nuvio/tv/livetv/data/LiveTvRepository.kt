@@ -72,7 +72,9 @@ data class LiveTvStatus(
     /** Busy, but nothing worth announcing (reading the saved channels at start-up). */
     val quiet: Boolean = false,
     /** A routine update (scheduled check, start-up): no "working on it" pill; failures still get their own. */
-    val silent: Boolean = false
+    val silent: Boolean = false,
+    /** Playlists or guides are being brought up to date (not just the saved ones read), by hand or by itself. */
+    val updating: Boolean = false
 )
 
 @Singleton
@@ -165,6 +167,58 @@ class LiveTvRepository @Inject constructor(
     private var initialized = false
     /** The start-up update check has run (later checks may start). */
     @Volatile private var firstCheckDone = false
+
+    private var startupCheckStarted = false
+
+    /**
+     * Updates by itself without Live TV having been opened: looks at the saved files' age a while
+     * after the app starts, then now and then, and only loads anything once something is due.
+     * From then on [ensureLoaded]'s own checks carry on.
+     */
+    @Synchronized
+    fun updateWhenDue() {
+        if (startupCheckStarted) return
+        startupCheckStarted = true
+        scope.launch {
+            delay(STARTUP_CHECK_DELAY_MS)
+            while (!isLoadStarted()) {
+                val due = runCatching { anythingDue() }
+                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it else Log.w(TAG, "Update check failed", it) }
+                    .getOrDefault(false)
+                if (due) {
+                    // Loading the saved channels takes memory too, so that waits as well.
+                    kotlinx.coroutines.flow.combine(BackgroundWork.nuvioPlaying, BackgroundWork.liveHold) { playing, hold -> !playing && !hold }
+                        .first { it }
+                    ensureLoaded()
+                    return@launch
+                }
+                delay(STALE_CHECK_MS)
+            }
+        }
+    }
+
+    @Synchronized
+    private fun isLoadStarted() = initialized
+
+    /** From the files' dates alone: nothing is read or loaded. */
+    private suspend fun anythingDue(): Boolean = withContext(Dispatchers.IO) {
+        val playlists = prefs.currentPlaylists().filter { it.liveEnabled }
+        if (playlists.isEmpty()) return@withContext false
+        val settings = prefs.currentSettings()
+        val lists = playlists.flatMap { listOfNotNull(playlistFile(it.id), xtreamLineupFile(it)) }
+        val guides = prefs.currentEpgSources().filter { it.enabled && it.url.isNotBlank() }.map { epgFile(it.id) }
+        // Built-in guides are named after links only known once the channels are read. The newest
+        // one is looked at, as files of removed playlists stay for two weeks.
+        val builtIn = if (playlists.none { it.useEmbeddedEpg }) null else
+            epgDir.listFiles { f -> f.name.startsWith("auto_") && f.name.endsWith(".xml") }?.maxByOrNull { it.lastModified() }
+        liveUpdateDue(
+            lists = lists.map { it.lastModified() },
+            guides = (guides + listOfNotNull(builtIn)).map { it.lastModified() },
+            now = System.currentTimeMillis(),
+            listHours = settings.playlistRefreshHours,
+            guideHours = settings.epgRefreshHours,
+        )
+    }
 
     /** Loads cached data immediately, then refreshes anything older than the configured interval. */
     @Synchronized
@@ -763,6 +817,7 @@ class LiveTvRepository @Inject constructor(
                     quiet = quiet && (request.quiet || request.automatic)
                     if (!automatic) manualQueued.value = false
                     routineRun = quiet
+                    updateRun = updateRun || request.download
                     forceMatch = forceMatch || request.forceEpg
                     forceRead = forceRead || request.forceGuideRead
                     // The queue owns its coroutine; explicitly retain automatic work's low
@@ -781,6 +836,7 @@ class LiveTvRepository @Inject constructor(
                 }
             } finally {
                 routineRun = false
+                updateRun = false
                 if (automatic) lastAutoCheckAt = System.currentTimeMillis()
                 LIVE_REPORT.add("Update finished in ${(System.currentTimeMillis() - t0) / 1000} s")
             }
@@ -900,6 +956,7 @@ class LiveTvRepository @Inject constructor(
                 LIVE_REPORT.add("Checking playlist \"${pl.name}\" for updates")
                 setStatus(loading = true, message = statusText(R.string.iptv_repository_status_updating_playlist, pl.name))
                 val before = if (file.exists()) file.length() to file.lastModified() else null
+                _playlistDownloading.value = true
                 val result = runCatching {
                     if (pl.hasCatalog || pl.isAddon) {
                         val old = if (file.exists()) File(file.parentFile, file.name + ".prev").also { file.copyTo(it, overwrite = true) } else null
@@ -916,6 +973,7 @@ class LiveTvRepository @Inject constructor(
                         !unchanged
                     } else downloadM3u(pl, file, full = forcePlaylists || pl.id in forceIds)
                 }
+                _playlistDownloading.value = false
                 // M3U links from Xtream providers (get.php with a login): the account's details.
                 if (!pl.hasCatalog && !pl.isAddon) refreshM3uAccount(pl)
                 val err = result.exceptionOrNull()?.let { e ->
@@ -2887,8 +2945,15 @@ class LiveTvRepository @Inject constructor(
     /** True while a routine update runs (see [refreshLocked], [rebuildLocked]): its progress isn't announced. */
     @Volatile private var routineRun = false
 
+    /** True while an update runs, routine or not: the status island tells its steps (see [LiveTvStatus.updating]). */
+    @Volatile private var updateRun = false
+
+    private val _playlistDownloading = MutableStateFlow(false)
+    /** A playlist is being downloaded right now, also when the run itself isn't announced. */
+    val playlistDownloading: StateFlow<Boolean> = _playlistDownloading.asStateFlow()
+
     private fun setStatus(loading: Boolean, message: String?, quiet: Boolean = false, loud: Boolean = false) {
-        _status.value = _status.value.copy(loading = loading, message = message, quiet = quiet, silent = routineRun && !loud)
+        _status.value = _status.value.copy(loading = loading, message = message, quiet = quiet, silent = routineRun && !loud, updating = updateRun)
     }
 
     /** Resolve UI text at emission, against the app setting rather than the system locale. */
@@ -5454,6 +5519,8 @@ class LiveTvRepository @Inject constructor(
         private const val GUIDE_PROBE_BYTES = 64 * 1024
         /** How often to look for playlists and guides past their update time while the app is open. */
         private const val STALE_CHECK_MS = 30L * 60L * 1000L
+        /** How long after the app starts [updateWhenDue] first looks, out of the home screen's way. */
+        private const val STARTUP_CHECK_DELAY_MS = 2L * 60L * 1000L
         /** Opening Live TV doesn't check again this soon after the last automatic check. */
         private const val RECHECK_GAP_MS = 5L * 60L * 1000L
         /** Extra guide hours read ahead, so the window moves along a few times a day, not constantly. */
@@ -5598,6 +5665,12 @@ class LiveTvRepository @Inject constructor(
 }
 
 /** Up to [n] bytes from the start of a stream (InputStream.readNBytes needs Android 13). */
+/** Whether a file saved at one of these times is past its update time; 0 is one never saved. */
+internal fun liveUpdateDue(lists: List<Long>, guides: List<Long>, now: Long, listHours: Int, guideHours: Int): Boolean {
+    fun old(savedAt: Long, hours: Int) = now - savedAt > hours.coerceAtLeast(1) * 60L * 60L * 1000L
+    return lists.any { old(it, listHours) } || guides.any { old(it, guideHours) }
+}
+
 private fun java.io.InputStream.readNBytesCompat(n: Int): ByteArray {
     val buf = ByteArray(n)
     var total = 0

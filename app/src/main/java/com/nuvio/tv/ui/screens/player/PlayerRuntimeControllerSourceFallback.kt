@@ -7,6 +7,7 @@ import com.nuvio.tv.core.player.FailedSources
 import com.nuvio.tv.core.player.SourceTraces
 import com.nuvio.tv.core.player.StreamAutoPlaySelector
 import com.nuvio.tv.core.usenet.UsenetSidecar
+import com.nuvio.tv.data.iptv.XtreamVodRepository
 import com.nuvio.tv.data.local.PlayerSettings
 import com.nuvio.tv.domain.model.Stream
 import kotlinx.coroutines.delay
@@ -58,6 +59,29 @@ internal fun PlayerRuntimeController.restartSourceFallback(
     autoSelection?.let { tried -> sourceFallbackTriedKeys += tried.keys }
 }
 
+/** The file ended as soon as it started: the next source is tried at once, or the error says so. */
+internal fun PlayerRuntimeController.handleSourceNeverOpened() {
+    val message = context.getString(R.string.player_error_file_did_not_open)
+    Log.w(PlayerRuntimeController.TAG, "Source ended without opening: firstFrame=$hasRenderedFirstFrame")
+    if (tryNextStream(message)) return
+    cancelFirstFrameWatchdog()
+    if (tryFallbackToNextSourceAfterError(message, neverOpened = true)) return
+    cancelNextEpisodeAutoPlayOnFatalError()
+    _uiState.update {
+        it.copy(
+            error = message,
+            showSwitchToMpvErrorAction = !clearKeysNeedExoPlayer,
+            isPlaying = false,
+            isBuffering = false,
+            showControls = false,
+            showLoadingOverlay = false,
+            showPauseOverlay = false,
+            playbackEnded = false,
+            postPlayMode = null
+        )
+    }
+}
+
 /** Shows [errorMessage] as the playback error unless the next matching source is tried instead. */
 internal fun PlayerRuntimeController.showErrorUnlessSourceFallback(errorMessage: String) {
     if (tryFallbackToNextSourceAfterError(errorMessage)) return
@@ -76,13 +100,20 @@ internal fun PlayerRuntimeController.showErrorUnlessSourceFallback(errorMessage:
  * auto source selection would pick, up to the configured number of further sources. It never
  * applies to a source the user picked, and it excludes the engine switch on error.
  *
+ * [neverOpened]: a frame may have shown, but the file ended with it.
+ *
  * Returns `true` when a fallback was started and the error must not be shown yet.
  */
-internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(errorMessage: String): Boolean {
+internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(
+    errorMessage: String,
+    neverOpened: Boolean = false
+): Boolean {
     if (sourceFallbackJob?.isActive == true) return true
-    rememberFailedSource()
-    if (!streamAutoPlayFallbackActive || autoSwitchInternalPlayerOnErrorEnabled) return false
-    if (hasRenderedFirstFrame && !tunneledFirstFrameAssumed) return false
+    rememberFailedSource(neverOpened)
+    val fallsBack = streamAutoPlayFallbackActive ||
+        (iptvFallbackActive && currentAddonName == XtreamVodRepository.GROUP_NAME)
+    if (!fallsBack || autoSwitchInternalPlayerOnErrorEnabled) return false
+    if (hasRenderedFirstFrame && !tunneledFirstFrameAssumed && !neverOpened) return false
     val failedUrl = currentStreamUrl
     if (failedUrl.isBlank() || failedUrl != autoSelectedSourceUrl) return false
     if (sourceFallbackAttempts >= streamAutoPlayFallbackMaxSources) {
@@ -154,6 +185,7 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(errorMess
         _uiState.update {
             it.copy(
                 error = errorMessage,
+                showSwitchToMpvErrorAction = it.showSwitchToMpvErrorAction || (neverOpened && !clearKeysNeedExoPlayer),
                 isBuffering = false,
                 showLoadingOverlay = false,
                 showPauseOverlay = false
@@ -164,8 +196,8 @@ internal fun PlayerRuntimeController.tryFallbackToNextSourceAfterError(errorMess
 }
 
 /** Keeps the recommended pick away from a source that gave no picture; [recordPlayedRelease] undoes it. */
-private fun PlayerRuntimeController.rememberFailedSource() {
-    if (hasRenderedFirstFrame && !tunneledFirstFrameAssumed) return
+private fun PlayerRuntimeController.rememberFailedSource(neverOpened: Boolean) {
+    if (hasRenderedFirstFrame && !tunneledFirstFrameAssumed && !neverOpened) return
     if (isInBackground || currentStreamUrl.isBlank() || UsenetSidecar.isSessionUrl(currentStreamUrl)) return
     if (FailedSources.isOnline(context)) FailedSources.record(playingSourceTraces())
 }
@@ -213,6 +245,9 @@ internal fun nextSourceFallbackCandidate(
         installedAddonNames = installedAddonNames,
         selectedAddons = settings.streamAutoPlaySelectedAddons,
         selectedPlugins = settings.streamAutoPlaySelectedPlugins,
+        iptvAllowed = settings.streamAutoPlayIptvAllowed,
+        // After a provider copy that did not open, the add-ons go first.
+        iptvMayCompete = failedAddonName != XtreamVodRepository.GROUP_NAME,
         isEpisode = isEpisode,
         runtimeMinutes = runtimeMinutes
     )

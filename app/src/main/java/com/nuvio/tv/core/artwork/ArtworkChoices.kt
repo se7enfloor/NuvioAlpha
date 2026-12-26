@@ -1,7 +1,11 @@
 package com.nuvio.tv.core.artwork
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import com.nuvio.tv.domain.model.Meta
+import com.nuvio.tv.domain.model.MetaPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,4 +52,26 @@ fun Meta.withArtworkChoice(choice: ArtworkChoice?): Meta {
         background = choice.backdrop?.takeIf { it.isNotBlank() } ?: background,
         logo = choice.logo?.takeIf { it.isNotBlank() } ?: logo
     )
+}
+
+/**
+ * This title as its card draws it with the hand-picked artwork. A ready-made wide poster has its own
+ * title in the picture, so it gives way to the backdrop with the logo on it. Upright posters stay.
+ */
+fun MetaPreview.withArtworkChoice(choice: ArtworkChoice?): MetaPreview {
+    if (choice == null || choice.isEmpty) return this
+    val backdrop = choice.backdrop?.takeIf { it.isNotBlank() } ?: background
+    return copy(
+        background = backdrop,
+        logo = choice.logo?.takeIf { it.isNotBlank() } ?: logo,
+        // Without a backdrop to put in its place the wide poster is still the better picture.
+        landscapePoster = landscapePoster.takeIf { backdrop.isNullOrBlank() }
+    )
+}
+
+/** The choice for the title [id], followed: a card changes its logo as soon as another one is picked. */
+@Composable
+fun rememberArtworkChoice(id: String?): ArtworkChoice? {
+    val choices by ArtworkChoices.state.collectAsState()
+    return if (choices.isEmpty()) null else ArtworkChoices.key(id)?.let(choices::get)
 }

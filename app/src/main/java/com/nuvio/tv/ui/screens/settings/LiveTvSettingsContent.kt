@@ -202,7 +202,7 @@ private fun clockPositions(context: Context) = listOf(
 
 private fun clockSizes(context: Context) = listOf("small" to context.getString(R.string.iptv_settings_small), "medium" to context.getString(R.string.iptv_settings_medium), "large" to context.getString(R.string.iptv_settings_large))
 
-private sealed interface LiveDialog {
+internal sealed interface LiveDialog {
     data object AddM3u : LiveDialog
     data object AddXtream : LiveDialog
     data object AddStalker : LiveDialog
@@ -330,7 +330,11 @@ private fun openGroupLabel(context: Context, group: OpenGroup): String = when (g
 }
 
 internal fun updatedAtLabel(context: Context, updated: Long): String =
-    context.getString(R.string.iptv_settings_updated_at, DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, context.settingsLocale).format(Date(updated)))
+    context.getString(R.string.iptv_settings_updated_at, updatedAtTime(context, updated))
+
+/** The date and time alone, for the end of a row. */
+internal fun updatedAtTime(context: Context, updated: Long): String =
+    DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, context.settingsLocale).format(Date(updated))
 
 /** When the newest of [times] was downloaded; [fallback] (what the row does) while nothing has been yet. */
 private fun lastUpdateLabel(context: Context, times: List<Long>, fallback: String): String =
@@ -350,15 +354,51 @@ private fun sourceStatus(context: Context, enabled: Boolean, updated: Long, erro
     return parts.joinToString(" · ")
 }
 
+/** A playlist: its type, how many channels, when it was updated and when the login runs out. */
+@Composable
+internal fun PlaylistSourceRow(
+    pl: PlaylistSource,
+    account: com.nuvio.tv.livetv.model.PlaylistAccount?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitlePrefix: String = ""
+) {
+    val context = LocalContext.current
+    val expiring = pl.enabled && account?.expiringSoon() == true
+    SettingsActionRow(
+        title = pl.name + when { pl.isStalker -> context.getString(R.string.iptv_settings_stalker); pl.isXtream -> context.getString(R.string.iptv_settings_xtream); pl.isAddon -> context.getString(R.string.iptv_addon_suffix); else -> "" },
+        subtitle = subtitlePrefix + when {
+            pl.hasCatalog && pl.enabled && !pl.importLive && pl.importVod -> context.getString(R.string.iptv_settings_movies_series_only_tv_channels_off)
+            pl.hasCatalog && pl.enabled && !pl.importLive && !pl.importVod -> context.getString(R.string.iptv_settings_nothing_included_turn_on_tv_channels_or_movies)
+            else -> sourceStatus(context, pl.enabled, pl.lastUpdatedMs, pl.lastError, context.resources.getQuantityString(R.plurals.iptv_settings_channel_count, pl.channelCount, pl.channelCount)) +
+                (if (pl.liveEnabled && pl.sportsOnly) " · " + context.getString(R.string.iptv_settings_sports_only) else "") +
+                (if (pl.hasVod && pl.importVod && pl.enabled) context.getString(R.string.iptv_settings_movies_series) else "")
+        } + (account?.let { expiryLabel(context, it) }?.let { context.getString(R.string.iptv_settings_expires_1_s, it) } ?: ""),
+        value = when {
+            !pl.enabled -> context.getString(R.string.playback_afr_off)
+            expiring && (account?.expiresAtMs ?: 0L) <= System.currentTimeMillis() -> context.getString(R.string.iptv_settings_expired)
+            expiring -> context.getString(R.string.iptv_settings_expires_soon)
+            else -> context.getString(R.string.iptv_settings_on)
+        },
+        valueColor = if (expiring) NuvioTheme.colors.Error else NuvioTheme.colors.TextSecondary,
+        leadingIcon = Icons.Default.LiveTv,
+        onClick = onClick,
+        modifier = modifier
+    )
+}
+
 @Composable
 internal fun LiveTvSettingsContent(
     viewModel: LiveTvSettingsViewModel = hiltViewModel(),
     initialFocusRequester: FocusRequester? = null,
     page: LiveTvPage = LiveTvPage.ALL,
     /** Opens Settings › Profiles & Sync, where Setup Sync and backups live. */
-    onOpenSharing: (() -> Unit)? = null
+    onOpenSharing: (() -> Unit)? = null,
+    /** Settings › IPTV: every source in one list first, then these settings, on the same page. */
+    iptv: IptvPage? = null
 ) {
     val context = LocalContext.current
+    val inIptv = iptv != null
     // HUB: one Live TV page with its own row of tabs; the tab picked is the page shown.
     val hub = page == LiveTvPage.HUB
     // NuvioTV fork: ayarlar araması buraya atlamıyor; sayfa her zaman ana sekmeyle açılır.
@@ -377,7 +417,8 @@ internal fun LiveTvSettingsContent(
     val accounts by viewModel.accounts.collectAsStateWithLifecycle()
     val profiles by viewModel.profiles.collectAsStateWithLifecycle()
     val hiddenPlaylistsByProfile by viewModel.hiddenPlaylistsByProfile.collectAsStateWithLifecycle()
-    var dialog by remember { mutableStateOf<LiveDialog?>(null) }
+    val ownDialog = remember { mutableStateOf<LiveDialog?>(null) }
+    var dialog by iptv?.dialog ?: ownDialog
     var dnsChoice by remember { mutableStateOf(com.nuvio.tv.livetv.data.ForkDns.choice) }
     val developerToolsOn by com.nuvio.tv.livetv.model.DeveloperTools.enabled.collectAsStateWithLifecycle()
     var pinWrong by remember { mutableStateOf(false) }
@@ -402,8 +443,8 @@ internal fun LiveTvSettingsContent(
         verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
     ) {
         SettingsDetailHeader(
-            title = context.getString(page.title),
-            subtitle = if (status.loading && !flat) (status.message ?: context.getString(R.string.iptv_settings_updating)) else context.getString(page.subtitle)
+            title = context.getString(if (inIptv) R.string.iptv_title else page.title),
+            subtitle = if (status.loading && !flat) (status.message ?: context.getString(R.string.iptv_settings_updating)) else context.getString(if (inIptv) R.string.iptv_settings_subtitle else page.subtitle)
         )
         // Live TV switched off (Settings → Menu & Features): say so, with a way to turn it back on.
         if (!s.showInSidebar) {
@@ -419,7 +460,9 @@ internal fun LiveTvSettingsContent(
         if (hub) LiveTabRow(selected = tab, first = initialFocusRequester, onSelect = { tab = it })
         androidx.compose.runtime.key(page) {
         androidx.compose.runtime.CompositionLocalProvider(LocalLiveFlat provides flat) {
-        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        // Settings › IPTV always opens at the top: the first row, which takes the focus, has to be there.
+        val listState = if (inIptv) remember { androidx.compose.foundation.lazy.LazyListState() }
+        else androidx.compose.foundation.lazy.rememberLazyListState()
         val settleScope = androidx.compose.runtime.rememberCoroutineScope()
         val hiddenTop = with(androidx.compose.ui.platform.LocalDensity.current) { 150.dp.toPx() }
         LazyColumn(
@@ -442,65 +485,49 @@ internal fun LiveTvSettingsContent(
             contentPadding = PaddingValues(bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.md)
         ) {
+            iptv?.items?.invoke(this)
             // ------------------------------------------------------------ Playlists & Guides
             if (show(LiveTvPage.MAIN)) item(key = "sources") {
                 LiveSection(
-                    title = context.getString(R.string.iptv_settings_playlists_guides),
-                    summary = if (status.loading) (status.message ?: context.getString(R.string.iptv_settings_updating))
+                    title = context.getString(if (inIptv) R.string.iptv_guide_updates else R.string.iptv_settings_playlists_guides),
+                    summary = if (inIptv) context.getString(R.string.iptv_guide_updates_subtitle) else if (status.loading) (status.message ?: context.getString(R.string.iptv_settings_updating))
                     else context.getString(R.string.iptv_settings_source_counts, context.resources.getQuantityString(R.plurals.iptv_settings_playlist_count, playlists.size, playlists.size), context.resources.getQuantityString(R.plurals.iptv_settings_guide_count, epgs.size, epgs.size)),
                     icon = Icons.AutoMirrored.Filled.PlaylistPlay,
                     open = "sources" in open,
                     onToggle = { toggle("sources") }
                 ) {
-                    SubHeading(context.getString(R.string.iptv_settings_playlists))
-                    if (status.loading) LoadingLine(status.message ?: context.getString(R.string.iptv_settings_updating))
-                    playlists.forEach { pl ->
-                        val account = accounts[pl.id]
-                        val expiring = pl.enabled && account?.expiringSoon() == true
+                    // In Settings › IPTV they are in the list at the top.
+                    if (!inIptv) {
+                        SubHeading(context.getString(R.string.iptv_settings_playlists))
+                        if (status.loading) LoadingLine(status.message ?: context.getString(R.string.iptv_settings_updating))
+                        playlists.forEach { pl ->
+                            PlaylistSourceRow(pl, accounts[pl.id], onClick = { dialog = LiveDialog.PlaylistActions(pl) })
+                        }
                         SettingsActionRow(
-                            title = pl.name + when { pl.isStalker -> context.getString(R.string.iptv_settings_stalker); pl.isXtream -> context.getString(R.string.iptv_settings_xtream); pl.isAddon -> context.getString(R.string.iptv_addon_suffix); else -> "" },
-                            subtitle = when {
-                                pl.hasCatalog && pl.enabled && !pl.importLive && pl.importVod -> context.getString(R.string.iptv_settings_movies_series_only_tv_channels_off)
-                                pl.hasCatalog && pl.enabled && !pl.importLive && !pl.importVod -> context.getString(R.string.iptv_settings_nothing_included_turn_on_tv_channels_or_movies)
-                                else -> sourceStatus(context, pl.enabled, pl.lastUpdatedMs, pl.lastError, context.resources.getQuantityString(R.plurals.iptv_settings_channel_count, pl.channelCount, pl.channelCount)) +
-                                    (if (pl.liveEnabled && pl.sportsOnly) " · " + context.getString(R.string.iptv_settings_sports_only) else "") +
-                                    (if (pl.hasVod && pl.importVod && pl.enabled) context.getString(R.string.iptv_settings_movies_series) else "")
-                            } + (account?.let { expiryLabel(context, it) }?.let { context.getString(R.string.iptv_settings_expires_1_s, it) } ?: ""),
-                            value = when {
-                                !pl.enabled -> context.getString(R.string.playback_afr_off)
-                                expiring && (account?.expiresAtMs ?: 0L) <= System.currentTimeMillis() -> context.getString(R.string.iptv_settings_expired)
-                                expiring -> context.getString(R.string.iptv_settings_expires_soon)
-                                else -> context.getString(R.string.iptv_settings_on)
-                            },
-                            valueColor = if (expiring) NuvioTheme.colors.Error else NuvioTheme.colors.TextSecondary,
-                            leadingIcon = Icons.Default.LiveTv,
-                            onClick = { dialog = LiveDialog.PlaylistActions(pl) }
+                            title = context.getString(R.string.iptv_settings_add_m3u_playlist),
+                            subtitle = context.getString(R.string.iptv_settings_a_channel_list_from_the_m3u_link_your),
+                            leadingIcon = Icons.Default.Add,
+                            onClick = { dialog = LiveDialog.AddM3u }
+                        )
+                        SettingsActionRow(
+                            title = context.getString(R.string.iptv_settings_add_xtream_codes_login),
+                            subtitle = context.getString(R.string.iptv_settings_sign_in_with_the_server_username_and_password),
+                            leadingIcon = Icons.Default.Add,
+                            onClick = { dialog = LiveDialog.AddXtream }
+                        )
+                        SettingsActionRow(
+                            title = context.getString(R.string.iptv_settings_add_stalker_ministra_portal),
+                            subtitle = context.getString(R.string.iptv_settings_use_the_portal_url_and_mac_address_supplied),
+                            leadingIcon = Icons.Default.Add,
+                            onClick = { dialog = LiveDialog.AddStalker }
+                        )
+                        SettingsActionRow(
+                            title = context.getString(R.string.iptv_addon_add_title),
+                            subtitle = context.getString(R.string.iptv_addon_add_subtitle),
+                            leadingIcon = Icons.Default.Add,
+                            onClick = { dialog = LiveDialog.AddFromAddon }
                         )
                     }
-                    SettingsActionRow(
-                        title = context.getString(R.string.iptv_settings_add_m3u_playlist),
-                        subtitle = context.getString(R.string.iptv_settings_a_channel_list_from_the_m3u_link_your),
-                        leadingIcon = Icons.Default.Add,
-                        onClick = { dialog = LiveDialog.AddM3u }
-                    )
-                    SettingsActionRow(
-                        title = context.getString(R.string.iptv_settings_add_xtream_codes_login),
-                        subtitle = context.getString(R.string.iptv_settings_sign_in_with_the_server_username_and_password),
-                        leadingIcon = Icons.Default.Add,
-                        onClick = { dialog = LiveDialog.AddXtream }
-                    )
-                    SettingsActionRow(
-                        title = context.getString(R.string.iptv_settings_add_stalker_ministra_portal),
-                        subtitle = context.getString(R.string.iptv_settings_use_the_portal_url_and_mac_address_supplied),
-                        leadingIcon = Icons.Default.Add,
-                        onClick = { dialog = LiveDialog.AddStalker }
-                    )
-                    SettingsActionRow(
-                        title = context.getString(R.string.iptv_addon_add_title),
-                        subtitle = context.getString(R.string.iptv_addon_add_subtitle),
-                        leadingIcon = Icons.Default.Add,
-                        onClick = { dialog = LiveDialog.AddFromAddon }
-                    )
                     SubHeading(context.getString(R.string.iptv_settings_tv_guides_epg))
                     epgs.forEach { e ->
                         SettingsActionRow(
@@ -520,7 +547,7 @@ internal fun LiveTvSettingsContent(
                     SubHeading(context.getString(R.string.iptv_settings_updates))
                     val playlistTimes = playlists.filter { it.enabled }.map { it.lastUpdatedMs }
                     val guideTimes = epgs.filter { it.enabled }.map { it.lastUpdatedMs }
-                    SettingsActionRow(
+                    if (!inIptv) SettingsActionRow(
                         title = context.getString(R.string.iptv_settings_update_everything_now),
                         subtitle = lastUpdateLabel(context, playlistTimes + guideTimes, context.getString(R.string.iptv_settings_downloads_the_latest_channels_and_listings_instead_of)),
                         leadingIcon = Icons.Default.Refresh,
@@ -777,11 +804,11 @@ internal fun LiveTvSettingsContent(
                         s.showPreview,
                         { update { it.copy(showPreview = !it.showPreview) } }
                     )
-                    SettingsToggleRow(
-                        context.getString(R.string.iptv_settings_smaller_info_panel_preview),
-                        context.getString(R.string.iptv_settings_shrinks_the_top_of_the_guide_to_about),
-                        s.smallHeader,
-                        { update { it.copy(smallHeader = !it.smallHeader) } }
+                    SettingsActionRow(
+                        title = context.getString(R.string.iptv_settings_guide_top_size),
+                        subtitle = context.getString(R.string.iptv_settings_guide_top_size_summary),
+                        value = context.getString(com.nuvio.tv.livetv.mui.guideTopSizeLabel(s)),
+                        onClick = { update { com.nuvio.tv.livetv.mui.nextGuideTopSize(it) } }
                     )
                     SettingsToggleRow(
                         context.getString(R.string.iptv_settings_show_posters),
@@ -1510,7 +1537,10 @@ internal fun LiveTvSettingsContent(
             onDismiss = close,
             onSave = { v, _ -> if (v[1].isNotBlank()) viewModel.addEpg(v[0], v[1], v[2]); close() }
         )
-        is LiveDialog.PlaylistActions -> ActionListDialog(
+        is LiveDialog.PlaylistActions -> {
+        // An account's own window has its name, switch, updates, format and removal.
+        val ofAccount = iptv?.accountOf?.invoke(d.source) != null
+        ActionListDialog(
             title = d.source.name,
             // The account, as the provider last reported it: a line under the name (it can wrap),
             // not a button, since there's nothing to do with it.
@@ -1527,7 +1557,7 @@ internal fun LiveTvSettingsContent(
                 if (d.source.isXtream) context.getString(
                     if (d.source.lineupM3uUrl.isNullOrBlank()) R.string.iptv_settings_xtream_lineup_provider else R.string.iptv_settings_xtream_lineup_m3u
                 ) to { withLogins { dialog = LiveDialog.XtreamLineup(d.source) } } else null,
-                context.getString(R.string.iptv_settings_update_now) to { viewModel.updatePlaylistNow(d.source); close() },
+                if (ofAccount) null else context.getString(R.string.iptv_settings_update_now) to { viewModel.updatePlaylistNow(d.source); close() },
                 if (d.source.liveEnabled) context.getString(
                     R.string.iptv_settings_sports_only_value,
                     context.getString(if (d.source.sportsOnly) R.string.iptv_settings_on else R.string.iptv_settings_off)
@@ -1535,8 +1565,8 @@ internal fun LiveTvSettingsContent(
                     viewModel.setSportsOnly(d.source.id, !d.source.sportsOnly)
                     close()
                 } else null,
-                (if (d.source.enabled) context.getString(R.string.iptv_settings_disable) else context.getString(R.string.iptv_settings_enable)) to { viewModel.setPlaylistEnabled(d.source.id, !d.source.enabled); close() },
-                context.getString(R.string.iptv_settings_delete_playlist) to { dialog = LiveDialog.ConfirmDeletePlaylist(d.source) },
+                if (ofAccount) null else (if (d.source.enabled) context.getString(R.string.iptv_settings_disable) else context.getString(R.string.iptv_settings_enable)) to { viewModel.setPlaylistEnabled(d.source.id, !d.source.enabled); close() },
+                if (ofAccount) null else context.getString(R.string.iptv_settings_delete_playlist) to { dialog = LiveDialog.ConfirmDeletePlaylist(d.source) },
                 // Add-on lists: their channels get listings by channel name; off when the matches are wrong.
                 if (d.source.isAddon) context.getString(if (d.source.guideNameMatch) R.string.iptv_addon_guide_matching_on else R.string.iptv_addon_guide_matching_off) to {
                     viewModel.setGuideNameMatch(d.source.id, !d.source.guideNameMatch)
@@ -1551,7 +1581,7 @@ internal fun LiveTvSettingsContent(
                 // Which stream format to ask for. Xtream: Auto follows what the account allows.
                 // M3U links: Auto keeps the playlist's own links; TS / HLS switch links that can
                 // be switched (Xtream-style links, Dispatcharr).
-                if (!d.source.isStalker && !d.source.isAddon) (context.getString(R.string.iptv_settings_stream_format) + when (d.source.streamFormat) {
+                if (!ofAccount && !d.source.isStalker && !d.source.isAddon) (context.getString(R.string.iptv_settings_stream_format) + when (d.source.streamFormat) {
                     "ts" -> "TS"; "m3u8" -> "HLS (m3u8)"; else -> if (d.source.isXtream) context.getString(R.string.iptv_settings_auto) else context.getString(R.string.iptv_settings_as_in_playlist)
                 }) to {
                     val next = when (d.source.streamFormat) { "auto" -> "ts"; "ts" -> "m3u8"; else -> "auto" }
@@ -1599,8 +1629,9 @@ internal fun LiveTvSettingsContent(
                 context.getString(R.string.iptv_settings_move_up) to { viewModel.movePlaylist(d.source.id, -1); close() },
                 context.getString(R.string.iptv_settings_move_down) to { viewModel.movePlaylist(d.source.id, 1); close() }
             ),
-            onDismiss = close
+            onDismiss = { close(); iptv?.onBack?.invoke(d.source) }
         )
+        }
         is LiveDialog.CatchupZone -> SettingsSingleChoiceDialog(
             title = context.getString(R.string.iptv_settings_catch_up_time_zone_2),
             subtitle = context.getString(R.string.iptv_settings_catchup_zone_description, d.source.name),
@@ -1651,6 +1682,8 @@ internal fun LiveTvSettingsContent(
                     close()
                 })
             } else if (src.isXtream) {
+                // An account's movies and series are switched in its own window.
+                val account = iptv?.accountOf?.invoke(src)
                 SourceFormDialog(
                     title = context.getString(R.string.iptv_settings_edit_xtream_login),
                     fields = listOf(
@@ -1668,18 +1701,17 @@ internal fun LiveTvSettingsContent(
                     },
                     toggle = context.getString(R.string.iptv_settings_load_built_in_guide) to src.useEmbeddedEpg,
                     toggleLive = context.getString(R.string.iptv_settings_include_tv_channels) to src.importLive,
-                    toggle2 = context.getString(R.string.iptv_settings_include_movies_series_on_demand) to src.importVod,
+                    toggle2 = if (account != null) null else context.getString(R.string.iptv_settings_include_movies_series_on_demand) to src.importVod,
                     onDismiss = close,
                     onSave = { _, _ -> },
                     sportsOnly = src.sportsOnly,
                     onSaveAll = { v, t, vod, live, sports ->
-                        viewModel.savePlaylist(
-                            src.copy(
+                        val edited = src.copy(
                                 name = v[0], xtreamServer = v[1], xtreamUsername = v[2], xtreamPassword = v[3],
-                                userAgent = v[4], useEmbeddedEpg = t, importVod = vod, importLive = live, sportsOnly = sports,
+                                userAgent = v[4], useEmbeddedEpg = t, importVod = if (account != null) src.importVod else vod, importLive = live, sportsOnly = sports,
                                 xtreamBackupHosts = checkNotNull(com.nuvio.tv.livetv.model.XtreamBackupHosts.parse(v[5], v[1]))
                             )
-                        )
+                        if (account != null) iptv.onLoginEdited(account, edited) else viewModel.savePlaylist(edited)
                         close()
                     }
                 )

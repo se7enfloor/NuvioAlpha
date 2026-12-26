@@ -97,7 +97,7 @@ import com.nuvio.tv.ui.screens.player.autosync.AutoSyncPreferences
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncStatusIndicator
 import com.nuvio.tv.ui.screens.player.autosync.AutoSyncedChip
 
-private const val SubtitleOffLanguageKey = "__off__"
+internal const val SubtitleOffLanguageKey = "__off__"
 private const val SubtitleUnknownLanguageKey = "__unknown__"
 private const val SubtitleFocusTag = "SubtitleFocus"
 
@@ -2381,7 +2381,11 @@ private fun buildSubtitleOptionRailItems(
     return internalItems + streamProvidedItems + addonFetchedItems
 }
 
-private fun selectedSubtitleLanguageKey(
+/**
+ * The language marked in the panel. Only the player's own choice counts: a track can still carry
+ * [TrackInfo.isSelected] from before subtitles were switched off.
+ */
+internal fun selectedSubtitleLanguageKey(
     internalTracks: List<TrackInfo>,
     selectedInternalIndex: Int,
     selectedAddonSubtitle: Subtitle?
@@ -2392,14 +2396,12 @@ private fun selectedSubtitleLanguageKey(
     val selectedInternalKey = internalTracks
         .firstOrNull { it.index == selectedInternalIndex }
         ?.let { normalizeOverlayLanguageKeyForTrack(it) }
-        ?: internalTracks.firstOrNull { it.isSelected }
-            ?.let { normalizeOverlayLanguageKeyForTrack(it) }
     if (selectedInternalKey != null) return selectedInternalKey
 
     return SubtitleOffLanguageKey
 }
 
-private fun selectedSubtitleOptionId(
+internal fun selectedSubtitleOptionId(
     internalTracks: List<TrackInfo>,
     selectedInternalIndex: Int,
     selectedAddonSubtitle: Subtitle?
@@ -2410,12 +2412,6 @@ private fun selectedSubtitleOptionId(
 
     internalTracks
         .firstOrNull { it.index == selectedInternalIndex }
-        ?.let { track ->
-            return "internal:${track.index}"
-        }
-
-    internalTracks
-        .firstOrNull { it.isSelected }
         ?.let { track ->
             return "internal:${track.index}"
         }

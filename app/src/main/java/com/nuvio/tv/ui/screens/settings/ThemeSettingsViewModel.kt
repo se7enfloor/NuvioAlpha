@@ -45,6 +45,7 @@ data class ThemeSettingsUiState(
     val accentLogoFirst: Boolean = true,
     val showClockEnabled: Boolean = true,
     val wideHeroEnabled: Boolean = true,
+    val heroGrowEnabled: Boolean = true,
     val quickRowsEnabled: Boolean = false,
     val pageTransitionsEnabled: Boolean = true
 )
@@ -62,6 +63,7 @@ sealed class ThemeSettingsEvent {
     data class SetAccentLogoFirst(val enabled: Boolean) : ThemeSettingsEvent()
     data class SetShowClockEnabled(val enabled: Boolean) : ThemeSettingsEvent()
     data class SetWideHeroEnabled(val enabled: Boolean) : ThemeSettingsEvent()
+    data class SetHeroGrowEnabled(val enabled: Boolean) : ThemeSettingsEvent()
     data class SetQuickRowsEnabled(val enabled: Boolean) : ThemeSettingsEvent()
     data class SetPageTransitionsEnabled(val enabled: Boolean) : ThemeSettingsEvent()
 }
@@ -101,6 +103,11 @@ class ThemeSettingsViewModel @Inject constructor(
             layoutPreferenceDataStore.wideHeroEnabled
                 .distinctUntilChanged()
                 .collectLatest { enabled -> _uiState.update { it.copy(wideHeroEnabled = enabled) } }
+        }
+        viewModelScope.launch {
+            layoutPreferenceDataStore.heroGrowEnabled
+                .distinctUntilChanged()
+                .collectLatest { enabled -> _uiState.update { it.copy(heroGrowEnabled = enabled) } }
         }
         viewModelScope.launch {
             layoutPreferenceDataStore.quickRowsEnabled
@@ -211,6 +218,9 @@ class ThemeSettingsViewModel @Inject constructor(
             }
             is ThemeSettingsEvent.SetWideHeroEnabled -> viewModelScope.launch {
                 layoutPreferenceDataStore.setWideHeroEnabled(event.enabled)
+            }
+            is ThemeSettingsEvent.SetHeroGrowEnabled -> viewModelScope.launch {
+                layoutPreferenceDataStore.setHeroGrowEnabled(event.enabled)
             }
             is ThemeSettingsEvent.SetQuickRowsEnabled -> viewModelScope.launch {
                 layoutPreferenceDataStore.setQuickRowsEnabled(event.enabled)

@@ -76,6 +76,8 @@ The posters with badges in these screenshots come from [Better Posters](https://
 
 ## Install
 
+**Downloader code:** `7645638` (armeabi-v7a)
+
 Download an APK from [Releases](https://github.com/se7enfloor/NuvioAlpha/releases):
 
 | Download | For |

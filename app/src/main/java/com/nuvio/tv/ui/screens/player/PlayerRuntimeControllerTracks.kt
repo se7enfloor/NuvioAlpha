@@ -1369,6 +1369,21 @@ internal fun PlayerRuntimeController.startsWithoutSubtitle(state: PlayerUiState)
 }
 
 /**
+ * Whether the loading add-on subtitles can still become the subtitle of this playback, so the search is
+ * worth showing. Not before the file's own tracks are known, and not once one of them has settled it: it is
+ * in the preferred language, or the user picked it. One in another language may only be standing in.
+ */
+internal fun PlayerRuntimeController.isSearchingAddonSubtitle(state: PlayerUiState): Boolean {
+    if (!state.isLoadingAddonSubtitles || state.selectedAddonSubtitle != null) return false
+    val target = subtitleLanguageTargets().firstOrNull()?.takeIf { it.isNotBlank() } ?: return false
+    if (!hasScannedTextTracksOnce || startsWithoutSubtitle(state) != false) return false
+    val embedded = state.subtitleTracks.getOrNull(state.selectedSubtitleTrackIndex) ?: return true
+    if (isUserExplicitSubtitleSelection) return false
+    val language = PlayerSubtitleUtils.detectTrackLanguageVariant(embedded.language, embedded.name, embedded.trackId)
+    return !PlayerSubtitleUtils.matchesLanguageCode(language, target)
+}
+
+/**
  * Same question for a subtitle remembered from an earlier session. One picked during this playback
  * stays, and so does one in another language than the audio.
  */

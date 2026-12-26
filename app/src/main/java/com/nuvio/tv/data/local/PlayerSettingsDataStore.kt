@@ -464,6 +464,22 @@ data class PlayerSettings(
             streamAutoPlayMode != StreamAutoPlayMode.MANUAL &&
             playerPreference != PlayerPreference.EXTERNAL
 
+    /** IPTV fork: auto-play may start a provider copy; it is picked among the allowed addons, as one of them. */
+    val streamAutoPlayIptvAllowed: Boolean
+        get() = streamAutoPlaySelectedAddons.isEmpty() ||
+            com.nuvio.tv.data.iptv.XtreamVodRepository.GROUP_NAME in streamAutoPlaySelectedAddons
+
+    /**
+     * IPTV fork: a provider copy the recommended mode put ahead of the add-ons always gives way to
+     * them when it does not open, whatever the setting above says.
+     */
+    fun fallsBackFrom(addonName: String?): Boolean =
+        streamAutoPlayFallbackActive || (
+            streamAutoPlayMode == StreamAutoPlayMode.RECOMMENDED &&
+                playerPreference != PlayerPreference.EXTERNAL &&
+                addonName == com.nuvio.tv.data.iptv.XtreamVodRepository.GROUP_NAME
+            )
+
     /** FFmpeg downmix only runs when the app decoder is preferred. */
     val effectiveDownmixEnabled: Boolean
         get() = downmixEnabled && isPreferAppDecoder

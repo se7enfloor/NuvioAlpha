@@ -71,10 +71,9 @@ class AndroidTvChannelSyncService @Inject constructor(
                 cwEnrichmentCache.snapshotVersion
                     .dropWhile { it == 0 },
                 traktSettingsDataStore.continueWatchingDaysCap,
-                traktSettingsDataStore.dismissedNextUpKeys,
-                layoutPreferenceDataStore.useEpisodeThumbnailsInCw
-            ) { _, daysCap, dismissed, useEpisodeThumbnails ->
-                ChannelSettingsSnapshot(daysCap, dismissed, useEpisodeThumbnails)
+                traktSettingsDataStore.dismissedNextUpKeys
+            ) { _, daysCap, dismissed ->
+                ChannelSettingsSnapshot(daysCap, dismissed)
             }
                 .debounce(DEBOUNCE_MS)
                 .collect { settings ->
@@ -97,8 +96,7 @@ class AndroidTvChannelSyncService @Inject constructor(
         val resolvedSettings = settings ?: run {
             val daysCap = traktSettingsDataStore.continueWatchingDaysCap.first()
             val dismissed = traktSettingsDataStore.dismissedNextUpKeys.first()
-            val useEpisodeThumbnails = layoutPreferenceDataStore.useEpisodeThumbnailsInCw.first()
-            ChannelSettingsSnapshot(daysCap, dismissed, useEpisodeThumbnails)
+            ChannelSettingsSnapshot(daysCap, dismissed)
         }
 
         val inProgressItems = runCatching { cwEnrichmentCache.getInProgressSnapshot(profileId) }
@@ -111,15 +109,19 @@ class AndroidTvChannelSyncService @Inject constructor(
             CustomPosterScreen.TV_RECOMMENDATIONS,
             layoutPreferenceDataStore.customPosterEnabledScreens.first()
         )
-        val channelItems = buildChannelItems(inProgressItems, nextUpItems, resolvedSettings)
-            .withCustomPosterArt(posterPattern)
+        val plainItems = buildChannelItems(inProgressItems, nextUpItems, resolvedSettings)
+        val channelItems = plainItems.withCustomPosterArt(posterPattern)
+        // Art from the custom poster service has its own title, so no logo is drawn on it.
+        val titledArtIds = plainItems.zip(channelItems)
+            .filter { (plain, custom) -> plain.backdrop != custom.backdrop }
+            .mapTo(mutableSetOf()) { (_, custom) -> custom.contentId }
 
         Log.d(
             TAG,
             "Reconciling from cache: ${channelItems.size} items " +
                 "(${inProgressItems.size} in-progress, ${nextUpItems.size} next-up raw)"
         )
-        manager.reconcile(channelItems)
+        manager.reconcile(channelItems, titledArtIds)
 
         runCatching {
             tvRecommendationManager.updateWatchNext(channelItems)
@@ -168,11 +170,11 @@ class AndroidTvChannelSyncService @Inject constructor(
         data class SortableItem(val watchProgress: WatchProgress, val sortKey: Long)
 
         val inProgressSorted = filteredInProgress.map { item ->
-            SortableItem(item.toWatchProgress(settings.useEpisodeThumbnails), item.lastWatched)
+            SortableItem(item.toWatchProgress(), item.lastWatched)
         }
 
         val nextUpSorted = deduplicatedNextUp.map { item ->
-            SortableItem(item.toWatchProgress(settings.useEpisodeThumbnails), item.sortTimestamp)
+            SortableItem(item.toWatchProgress(), item.sortTimestamp)
         }
 
         return (inProgressSorted + nextUpSorted)
@@ -193,26 +195,21 @@ class AndroidTvChannelSyncService @Inject constructor(
 
     data class ChannelSettingsSnapshot(
         val daysCap: Int,
-        val dismissedNextUp: Set<String>,
-        val useEpisodeThumbnails: Boolean
+        val dismissedNextUp: Set<String>
     )
 }
 
 /**
- * Converts a [CachedInProgressItem] to [WatchProgress] for the launcher channel.
+ * Converts a [CachedInProgressItem] to [WatchProgress] for the launcher channel. The launcher shows
+ * the title's own wide art, whatever the in-app episode thumbnail setting is.
  */
-private fun CachedInProgressItem.toWatchProgress(useEpisodeThumbnails: Boolean): WatchProgress {
-    val image = if (useEpisodeThumbnails) {
-        episodeThumbnail ?: backdrop
-    } else {
-        backdrop ?: episodeThumbnail
-    }
+private fun CachedInProgressItem.toWatchProgress(): WatchProgress {
     return WatchProgress(
         contentId = contentId,
         contentType = contentType,
         name = name,
         poster = poster,
-        backdrop = image,
+        backdrop = backdrop ?: episodeThumbnail,
         logo = logo,
         videoId = videoId,
         season = season,
@@ -230,18 +227,13 @@ private fun CachedInProgressItem.toWatchProgress(useEpisodeThumbnails: Boolean):
  * Next-up items don't have playback position, so they appear as "0% watched"
  * which launchers typically render without a progress bar.
  */
-private fun CachedNextUpItem.toWatchProgress(useEpisodeThumbnails: Boolean): WatchProgress {
-    val image = if (useEpisodeThumbnails) {
-        thumbnail ?: backdrop
-    } else {
-        backdrop ?: thumbnail
-    }
+private fun CachedNextUpItem.toWatchProgress(): WatchProgress {
     return WatchProgress(
         contentId = contentId,
         contentType = contentType,
         name = name,
         poster = poster,
-        backdrop = image,
+        backdrop = backdrop ?: thumbnail,
         logo = logo,
         videoId = videoId,
         season = season,
